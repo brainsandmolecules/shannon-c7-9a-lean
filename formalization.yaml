@@ -67,7 +67,7 @@ sources:
     location: "Information Processing Letters 145 (2019), 50-53"
     relationship: "background"
     author_endorsement: "not-contacted"
-    note: "Proved alpha(C_7^{\boxtimes 5}) >= 367, giving Theta(C_7) >= 367^(1/5) approx 3.257866."
+    note: 'Proved alpha(C_7^{\boxtimes 5}) >= 367, giving Theta(C_7) >= 367^(1/5) approx 3.257866.'
   - title: "The zero-error capacity of a noisy channel"
     authors:
       - "Claude E. Shannon"

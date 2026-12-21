@@ -52,6 +52,8 @@ jobs:
       - name: Fetch Mathlib cache
         run: lake exe cache get
       - name: Build Challenge, Solution, and AxiomAudit
+        env:
+          LEAN_ABORT_ON_PANIC: "1"
         run: |
           lake build Challenge Solution AxiomAudit
           lake env lean AxiomAudit.lean

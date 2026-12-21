@@ -180,7 +180,7 @@ def vPow : ℕ → ℕ
 lemma vPow_le_real (d : ℕ) :
     (vPow d : ℝ) ≤ (c9aV0 : ℝ) * (recordBound⁻¹) ^ (5 * d) := by
   induction d with
-  | zero => simp [vPow]
+  | zero => rw [vPow, Nat.mul_zero, pow_zero, mul_one]
   | succ d ih =>
     have ha0_pos : (0 : ℝ) < (c9aA0 : ℝ) ^ 5 := by unfold c9aA0; positivity
     have hdiv : ((vPow d * c9aD ^ 5 / c9aA0 ^ 5 : ℕ) : ℝ) ≤
@@ -211,7 +211,7 @@ def wtPoly (p : Poly) : ℕ := wtPolySum p / c9aShift
 lemma wtPolySum_le_real (p : Poly) :
     (wtPolySum p : ℝ) ≤ (c9aV0 : ℝ) * polyEval recordBound p := by
   induction p with
-  | nil => simp [wtPolySum, polyEval]
+  | nil => rw [wtPolySum, polyEval, Nat.cast_zero, mul_zero]
   | cons a p ih =>
     rcases a with ⟨d, c⟩
     simp only [wtPolySum, polyEval, Nat.cast_add, Nat.cast_mul]

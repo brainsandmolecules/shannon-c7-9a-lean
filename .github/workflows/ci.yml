@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  source-and-metadata:
+    name: Check Lean source requirements and formalization.yaml
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check Lean source requirements (module headers and line limits)
+        run: python3 scripts/check-lean-sources.py
+      - name: Validate formalization.yaml syntax and required keys
+        run: |
+          python3 - <<'PY'
+          import pathlib, yaml
+          doc = yaml.safe_load(pathlib.Path("formalization.yaml").read_text(encoding="utf-8"))
+          assert doc["version"] == "v0.4"
+          assert doc["project"]["license"] == "MIT"
+          assert doc["status"]["sorry_count"] == 0
+          assert doc["status"]["sorry_in_definitions"] == 0
+          assert "TEMPLATE" not in pathlib.Path("formalization.yaml").read_text(encoding="utf-8")
+          print("formalization.yaml basic schema checks passed")
+          PY
+
+  comparator:
+    name: Build and verify with lake comparator (Lean + NanoDa + con-ron)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check Lean source requirements
+        run: python3 scripts/check-lean-sources.py
+      - uses: leanprover/lean-action@fe408643ea7367d8c0404a8be3975bb145f5fb64
+        with:
+          build: false
+      - name: Fetch Mathlib cache
+        run: lake exe cache get
+      - name: Build Challenge, Solution, and AxiomAudit
+        run: |
+          lake build Challenge Solution AxiomAudit
+          lake env lean AxiomAudit.lean
+      - name: Install bubblewrap for lake comparator sandbox
+        run: |
+          sudo apt-get update -qq >/dev/null
+          sudo apt-get install -y -qq bubblewrap >/dev/null
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Run Palomar-equivalent lake comparator (Lean + NanoDa + con-ron)
+        run: ./scripts/verify-comparator.sh

@@ -1,0 +1,181 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathlib-initiative/formalization.yaml/main/schema/formalization.schema.json
+version: "v0.4"
+
+project:
+  name: "Lower Bound Theta(C_7) > 3.25885212667413311 on the Shannon Capacity of the 7-Cycle"
+  description: >-
+    Unconditional Lean 4.37.1 + Mathlib formalization proving
+    Theta(C_7) > 325885212667413311 / 10^17 (3.25885212667413311) and the
+    existence of a finite dimension n > 0 and an independent set S in
+    C_7^{\boxtimes n} with 325885212667413311^n < |S| * 10^(17 * n)
+    (teorth/optimizationproblems constant 9a, [Kamieth2026-9a]). Formalizes
+    the complete bilateral matching construction end-to-end: recursive
+    partial-code lifting to ordinary independent sets in C_7^{\boxtimes n},
+    bilateral copy geometry, 5-block matching table with 176-node refinement
+    DAG, 14 private binary trees, 92 joint shapes, 77 ordinary policies and
+    46 coupled 2-slot right policies, exact 295-signature bilateral equilibrium
+    on all 36 (pool, role) types, and strict gain floor rho = 1 + 10^(-12) > 1
+    via pure-kernel reduction (decide +kernel, zero native_decide).
+  authors:
+    - "Felix Kamieth"
+  license: "MIT"
+  responsible_maintainers:
+    - "Felix Kamieth"
+
+repository:
+  role: "substantive-development"
+
+classification:
+  arxiv:
+    - "math.CO"
+  msc2020:
+    - "05C69"
+
+sources:
+  - title: "Constant 9a: Shannon Capacity of the 7-Cycle Theta(C_7) > 3.25885212667413311"
+    authors:
+      - "Felix Kamieth"
+    id: "doi:10.5281/zenodo.25462244"
+    type: "other"
+    location: "https://doi.org/10.5281/zenodo.25462244"
+    relationship: "formalizes"
+    author_endorsement: "participated"
+    note: >-
+      Zenodo archive and companion certificate repository
+      (brainsandmolecules/shannon-c7-9a) recording the 176-node refinement DAG,
+      14 private trees, 77-policy + 46-coupling bilateral certificate, and
+      exact 295-signature equilibrium ([Kamieth2026-9a]).
+  - title: "open-mathematics: problems/40-shannon-capacity-c7 (Bilateral Matching Framework for Theta(C_7))"
+    authors:
+      - "Nazeeh Abdul-Hadi"
+    id: "https://github.com/nazeeh111/open-mathematics/tree/0a939e165ae0679b2c36bb6efc2550636bdbe60f/problems/40-shannon-capacity-c7"
+    type: "other"
+    location: "https://github.com/nazeeh111/open-mathematics/tree/0a939e165ae0679b2c36bb6efc2550636bdbe60f/problems/40-shannon-capacity-c7"
+    relationship: "background"
+    author_endorsement: "not-contacted"
+    note: >-
+      Introduced the bilateral matching architecture, recursive partial-code
+      tree construction, 5-block matching geometry, coupled 2-slot right
+      requests, and exact integer certificate verification specification
+      formalized from scratch in Lean 4 here.
+  - title: "New lower bound on the Shannon capacity of C_7 from circular graphs"
+    authors:
+      - "Sven C. Polak"
+      - "Alexander Schrijver"
+    id: "doi:10.1016/j.ipl.2019.01.008"
+    type: "paper"
+    location: "Information Processing Letters 145 (2019), 50-53"
+    relationship: "background"
+    author_endorsement: "not-contacted"
+    note: "Proved alpha(C_7^{\boxtimes 5}) >= 367, giving Theta(C_7) >= 367^(1/5) approx 3.257866."
+  - title: "The zero-error capacity of a noisy channel"
+    authors:
+      - "Claude E. Shannon"
+    id: "doi:10.1109/TIT.1956.1056798"
+    type: "paper"
+    location: "IRE Transactions on Information Theory 2 (1956), 8-19"
+    relationship: "background"
+    author_endorsement: "not-contacted"
+    note: "Introduced the Shannon capacity Theta(G) of a graph."
+  - title: "On the Shannon capacity of a graph"
+    authors:
+      - "Laszlo Lovasz"
+    id: "doi:10.1109/TIT.1979.1055985"
+    type: "paper"
+    location: "IEEE Transactions on Information Theory 25 (1979), 1-7"
+    relationship: "background"
+    author_endorsement: "not-contacted"
+    note: "Proved the Lovasz theta upper bound Theta(C_7) <= 3.317667..."
+  - title: "Optimization Problems: Constant 9a (Shannon capacity of C_7)"
+    contributors:
+      - name: "Damek Davis"
+        role: "maintainer"
+      - name: "Paata Ivanisvili"
+        role: "maintainer"
+      - name: "Terence Tao"
+        role: "maintainer"
+    id: "https://teorth.github.io/optimizationproblems/constants/9a.html"
+    type: "other"
+    location: "https://github.com/teorth/optimizationproblems/blob/main/constants/9a.md"
+    relationship: "background"
+    author_endorsement: "not-contacted"
+    note: "Public problem table defining C_9 = Theta(C_7) and recording upper and lower bounds (entry [Kamieth2026-9a] merged in PR #1350)."
+
+status:
+  scope: >-
+    Proves the unconditional theorem C9aShannon.c9a_shannon_lower_bound in
+    Solution.lean and its C9a.* import closure using pure kernel reduction
+    (decide +kernel, zero native_decide). sorry_count excludes the single
+    deliberate placeholder sorry in Challenge.lean for Comparator checking.
+  sorry_count: 0
+  sorry_in_definitions: 0
+  axioms:
+    - "propext"
+    - "Quot.sound"
+    - "Classical.choice"
+  main_results:
+    - declaration: "C9aShannon.c9a_shannon_lower_bound"
+      file: "Solution.lean"
+      sorry_count: 0
+      axioms:
+        - "propext"
+        - "Quot.sound"
+        - "Classical.choice"
+      comparator_config: "comparator.json"
+
+automation:
+  methods:
+    - method: "agent"
+      models:
+        - "Gemini (Google Antigravity)"
+      framework: "Google Antigravity"
+      tool_setup: "AI-assisted certificate optimization, Lean 4.37.1 proof authoring, data-module generation, and Palomar packaging under human direction"
+      prompting_notes: >-
+        AI assisted with optimizing the 176-node refinement DAG, 14 private
+        trees, and 77-policy + 46-coupling bilateral certificate, authoring the
+        from-scratch Lean 4.37.1 + Mathlib formalization of the entire bilateral
+        matching proof and pure-kernel verification modules, and preparing
+        Palomar Registry packaging and metadata.
+  notes: >-
+    All optimization strategy, verification methodology, Lean statement audits,
+    and repository releases were directed, reviewed, and approved by Felix Kamieth.
+
+fidelity:
+  divergences: >-
+    Challenge.lean defines reflexive 7-cycle adjacency (adjC7), strong graph
+    product adjacency (StrongAdj), independent sets (IsIndepSet), independence
+    number (maxIndepSet), Shannon capacity (shannonCapacityC7 := iSup_{n : N+}
+    (maxIndepSet n)^(1/n)), and recordBound := 325885212667413311 / 10^17
+    directly on Mathlib's Finset (Fin n -> Fin 7). Solution.lean proves both
+    the strict capacity lower bound and existence of a finite witness (n, S)
+    without exporting a closed-form numeric upper bound on the witness dimension n.
+
+review:
+  status: "self-assessed"
+  reviewers:
+    - "Felix Kamieth"
+  notes: >-
+    Author-side statement audit, Lean 4.37.1 pure-kernel build and #guard_msgs
+    axiom check (AxiomAudit.lean), and GitHub Actions lake comparator verification
+    performed prior to submission. No independent third-party referee report is
+    included.
+
+alignment:
+  namespace: "C9aShannon"
+  statements:
+    - source: "teorth/optimizationproblems Constant 9a ([Kamieth2026-9a]): Theta(C_7) > 325885212667413311 / 10^17"
+      lean: "C9aShannon.c9a_shannon_lower_bound"
+      module: "Challenge"
+      status: "proved"
+      note: >-
+        Proves both the existence of n > 0 and an independent set S in
+        C_7^{\boxtimes n} with 325885212667413311^n < |S| * 10^(17*n) and the
+        strict Shannon capacity inequality recordBound < shannonCapacityC7.
+
+acknowledgements: >-
+  Mathlib community; Nazeeh Abdul-Hadi for introducing the bilateral matching
+  framework, coupled 2-slot request formulation, and exact integer certificate
+  architecture for Constant 9a; Sven Polak, Alexander Schrijver, Rajeev
+  Pulikkoonattu, and the broader teorth/optimizationproblems Constant 9a
+  contributors; Terence Tao, Damek Davis, and Paata Ivanisvili for maintaining
+  optimizationproblems.

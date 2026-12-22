@@ -881,7 +881,7 @@ theorem batch_step_weight_bound {mult mStep : ℕ} (hmult : 0 < mult) (hmStep : 
       ((Nat.multinomial Finset.univ (fun ok => mult * sys.p0Pool ok) : ℝ) *
        (∏ s : Typ, (Nat.multinomial Finset.univ (fun ok => mult * sys.psPool s ok) : ℝ)) *
        stepRatio) ≥ sys.batchB_pow mult ∧
-    ((W + 1 : ℝ) ^ sys.activeSigs.card) * spareCost * ((19 : ℝ) ^ W) *
+    ((W + 1 : ℝ) ^ sys.activeSigs.card) * spareCost * ((37 : ℝ) ^ W) *
       ((Nat.multinomial Finset.univ (fun ok => mult * sys.p0Pool ok) : ℝ) *
        stepRatio) ≥ sys.batchB_pow mult := by
   intro W stepRatio spareCost
@@ -1084,18 +1084,18 @@ theorem batch_step_weight_bound {mult mStep : ℕ} (hmult : 0 < mult) (hmStep : 
               (Nat.multinomial sys.activeSigs (fun σ => mult * sys.Nsig σ) : ℝ)) :=
           mul_le_mul hspare_ratio hnum_ge h1_nn (le_trans zero_le_one hspare_ratio)
         exact mul_le_mul hstepA hrole_inv h2_nn (le_trans (mul_nonneg zero_le_one h1_nn) hstepA)
-  -- Step 5: Deduce Claim 2 from Claim 1 using `∏ s, multinomial (ps s) ≤ 19^W`!
+  -- Step 5: Deduce Claim 2 from Claim 1 using `∏ s, multinomial (ps s) ≤ 37^W`!
   refine ⟨hclaim1, ?_⟩
-  have h19 : (∏ s : Typ, (Nat.multinomial Finset.univ (fun ok => mult * sys.psPool s ok) : ℝ)) ≤ (19 : ℝ) ^ W := by
-    have hnat : (∏ s : Typ, Nat.multinomial Finset.univ (fun ok => mult * sys.psPool s ok)) ≤ 19 ^ W := by
-      have hcard_opt : (Finset.univ : Finset (Option Pool)).card = 19 := by decide
+  have h19 : (∏ s : Typ, (Nat.multinomial Finset.univ (fun ok => mult * sys.psPool s ok) : ℝ)) ≤ (37 : ℝ) ^ W := by
+    have hnat : (∏ s : Typ, Nat.multinomial Finset.univ (fun ok => mult * sys.psPool s ok)) ≤ 37 ^ W := by
+      have hcard_opt : (Finset.univ : Finset (Option Pool)).card = 37 := by decide
       calc (∏ s : Typ, Nat.multinomial Finset.univ (fun ok => mult * sys.psPool s ok))
           ≤ ∏ s : Typ, (Finset.univ : Finset (Option Pool)).card ^ (∑ ok : Option Pool, mult * sys.psPool s ok) :=
             Finset.prod_le_prod fun s _ => multinomial_le_card_pow Finset.univ _ (fun _ _ => Finset.mem_univ _)
-        _ = 19 ^ (∑ s : Typ, mult * sys.aTyp s) := by
+        _ = 37 ^ (∑ s : Typ, mult * sys.aTyp s) := by
             simp_rw [hcard_opt, ← Finset.mul_sum, sys.sum_psPool_eq_aTyp, Finset.prod_pow_eq_pow_sum]
             rw [Finset.mul_sum]
-        _ ≤ 19 ^ W := by
+        _ ≤ 37 ^ W := by
             rw [← Finset.mul_sum]
             exact Nat.pow_le_pow_right (by omega) (Nat.mul_le_mul_left mult sys.sum_aTyp_le_Z)
     exact_mod_cast hnat
@@ -1116,8 +1116,8 @@ theorem batch_step_weight_bound {mult mStep : ℕ} (hmult : 0 < mult) (hmStep : 
         (∏ s : Typ, (Nat.multinomial Finset.univ (fun ok => mult * sys.psPool s ok) : ℝ)) := by ring
     _ ≤ ((W + 1 : ℝ) ^ sys.activeSigs.card) * spareCost *
         ((Nat.multinomial Finset.univ (fun ok => mult * sys.p0Pool ok) : ℝ) * stepRatio) *
-        ((19 : ℝ) ^ W) := mul_le_mul_of_nonneg_left h19 hnonneg_rest
-    _ = ((W + 1 : ℝ) ^ sys.activeSigs.card) * spareCost * ((19 : ℝ) ^ W) *
+        ((37 : ℝ) ^ W) := mul_le_mul_of_nonneg_left h19 hnonneg_rest
+    _ = ((W + 1 : ℝ) ^ sys.activeSigs.card) * spareCost * ((37 : ℝ) ^ W) *
         ((Nat.multinomial Finset.univ (fun ok => mult * sys.p0Pool ok) : ℝ) * stepRatio) := by ring
 
 end BilateralSystem

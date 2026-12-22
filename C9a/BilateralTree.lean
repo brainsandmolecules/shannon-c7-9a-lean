@@ -128,7 +128,7 @@ lemma not_sep_supWord_of_slot_eq {sys : BilateralSystem}
     embedSlotPrefix false ((sys.leftSupMarks cc₁.rL).get j₁).1
       (by
         have hw := cc₁.hsupW (j₁.cast cc₁.len_sup)
-        have hpol := (sys.leftSupMarks_pol cc₁.rL _ (List.get_mem _ j₁)).2
+        have hpol := sys.leftSupMarks_width_le cc₁.rL j₁
         have hc : ((j₁.cast cc₁.len_sup).cast cc₁.len_sup.symm) = j₁ := by ext; rfl
         rw [hw]; simpa [hc] using hpol)
       (supW₁ (j₁.cast cc₁.len_sup)).1
@@ -136,7 +136,7 @@ lemma not_sep_supWord_of_slot_eq {sys : BilateralSystem}
     embedSlotPrefix false ((sys.leftSupMarks cc₂.rL).get j₂).1
       (by
         have hw := cc₂.hsupW (j₂.cast cc₂.len_sup)
-        have hpol := (sys.leftSupMarks_pol cc₂.rL _ (List.get_mem _ j₂)).2
+        have hpol := sys.leftSupMarks_width_le cc₂.rL j₂
         have hc : ((j₂.cast cc₂.len_sup).cast cc₂.len_sup.symm) = j₂ := by ext; rfl
         rw [hw]; simpa [hc] using hpol)
       (supW₂ (j₂.cast cc₂.len_sup)).1
@@ -145,7 +145,7 @@ lemma not_sep_supWord_of_slot_eq {sys : BilateralSystem}
           embedSlotPrefix false ((sys.leftSupMarks cc₁.rL).get idx).1
             (by
               have hw := cc₁.hsupW (idx.cast cc₁.len_sup)
-              have hpol := (sys.leftSupMarks_pol cc₁.rL _ (List.get_mem _ idx)).2
+              have hpol := sys.leftSupMarks_width_le cc₁.rL idx
               have hc : ((idx.cast cc₁.len_sup).cast cc₁.len_sup.symm) = idx := by ext; rfl
               rw [hw]; simpa [hc] using hpol)
             (supW₁ (idx.cast cc₁.len_sup)).1) ++
@@ -156,7 +156,7 @@ lemma not_sep_supWord_of_slot_eq {sys : BilateralSystem}
           embedSlotPrefix false ((sys.leftSupMarks cc₂.rL).get idx).1
             (by
               have hw := cc₂.hsupW (idx.cast cc₂.len_sup)
-              have hpol := (sys.leftSupMarks_pol cc₂.rL _ (List.get_mem _ idx)).2
+              have hpol := sys.leftSupMarks_width_le cc₂.rL idx
               have hc : ((idx.cast cc₂.len_sup).cast cc₂.len_sup.symm) = idx := by ext; rfl
               rw [hw]; simpa [hc] using hpol)
             (supW₂ (idx.cast cc₂.len_sup)).1) ++
@@ -784,7 +784,7 @@ noncomputable def leafFamily (_hkN : 0 < kN) : SubtreeFamily sys L R kN 0 :=
             ∀ σ ∈ sys.activeSigs, ∀ z : B.Alt σ,
               (Finset.univ.filter fun c => ∃ h : sigA c = σ, h ▸ alt c = z).card =
               multAt L R kN 0 * sys.C_sig σ * sys.N_alt σ z})
-          (c : Fin (nCopy sys L R kN 0)), 0 < B.supProbProd (sigA c) (sys.altS (alt.1 c)) := by
+          (c : Fin (nCopy sys L R kN 0)), 0 < B.altSupProb (sigA c) (sys.altMC (alt.1 c)) (sys.altS (alt.1 c)) := by
         intro alt c
         have hact : sigA c ∈ sys.activeSigs := by
           by_contra hni
@@ -801,8 +801,8 @@ noncomputable def leafFamily (_hkN : 0 < kN) : SubtreeFamily sys L R kN 0 :=
         have hwt : 0 < B.altExactWt (alt.1 c) :=
           lt_of_lt_of_le (div_pos (Nat.cast_pos.mpr hN) sys.hG6_pos) (sys.hN_le _ hact _)
         by_contra hle0
-        have h0 : B.supProbProd (sigA c) (sys.altS (alt.1 c)) = 0 :=
-          le_antisymm (not_lt.mp hle0) (B.supProbProd_nonneg _ _)
+        have h0 : B.altSupProb (sigA c) (sys.altMC (alt.1 c)) (sys.altS (alt.1 c)) = 0 :=
+          le_antisymm (not_lt.mp hle0) (B.altSupProb_nonneg _ _ _)
         unfold BilateralSystem.altExactWt at hwt
         rw [h0, mul_zero, zero_mul, zero_mul] at hwt
         exact lt_irrefl 0 hwt
@@ -2149,7 +2149,7 @@ open scoped Classical in
           ∀ σ ∈ sys.activeSigs, ∀ z : B.Alt σ,
             (Finset.univ.filter fun c => ∃ h : sigA c = σ, h ▸ alt c = z).card =
             multAt L R kN (rem + 1) * sys.C_sig σ * sys.N_alt σ z})
-        (c : Fin (nCopy sys L R kN (rem + 1))), 0 < B.supProbProd (sigA c) (sys.altS (alt.1 c)) := by
+        (c : Fin (nCopy sys L R kN (rem + 1))), 0 < B.altSupProb (sigA c) (sys.altMC (alt.1 c)) (sys.altS (alt.1 c)) := by
       intro alt c
       have hact : sigA c ∈ sys.activeSigs := by
         by_contra hni
@@ -2166,8 +2166,8 @@ open scoped Classical in
       have hwt : 0 < B.altExactWt (alt.1 c) :=
         lt_of_lt_of_le (div_pos (Nat.cast_pos.mpr hN) sys.hG6_pos) (sys.hN_le _ hact _)
       by_contra hle0
-      have h0 : B.supProbProd (sigA c) (sys.altS (alt.1 c)) = 0 :=
-        le_antisymm (not_lt.mp hle0) (B.supProbProd_nonneg _ _)
+      have h0 : B.altSupProb (sigA c) (sys.altMC (alt.1 c)) (sys.altS (alt.1 c)) = 0 :=
+        le_antisymm (not_lt.mp hle0) (B.altSupProb_nonneg _ _ _)
       unfold BilateralSystem.altExactWt at hwt
       rw [h0, mul_zero, zero_mul, zero_mul] at hwt
       exact lt_irrefl 0 hwt
@@ -2892,7 +2892,7 @@ theorem expected_weight_internal {rem : ℕ} (hL : 0 < L) (hR : 0 < R) (hkN : 0 
         (mStep sys L R kN rem : ℝ))) ^ (mStep sys L R kN rem)
     ((n + 1 : ℝ) ^ sys.toBilateralSystem.totalAlts) *
     (((W + 1 : ℝ) ^ sys.activeSigs.card) * spareCost) ^ L *
-    ((19 : ℝ) * sys.t ^ 45) ^ W *
+    ((37 : ℝ) * sys.t ^ 45) ^ W *
       subtreeExpectedWt sys L R kN (internalFamily sys L R kN hL hR hkN fam) ≥
     (subtreeExpectedWt sys L R kN fam) ^ (F L R) * sys.ρ ^ n := by
   intro n W spareCost
@@ -3313,7 +3313,7 @@ theorem expected_weight_internal {rem : ℕ} (hL : 0 < L) (hR : 0 < R) (hkN : 0 
   have hP2 := card_exactP2 sys L R kN rem
   have hL_split : L = (L - 1) + 1 := by omega
   have hbatch_prod :
-      (((W + 1 : ℝ) ^ sys.activeSigs.card) * spareCost) ^ L * ((19 : ℝ) ^ W) *
+      (((W + 1 : ℝ) ^ sys.activeSigs.card) * spareCost) ^ L * ((37 : ℝ) ^ W) *
       (((Fintype.card (ExactP1 sys L R kN rem) : ℝ) ^ L) *
        ((Fintype.card (ExactP2 sys L R kN rem) : ℝ) ^ (L - 1)) *
        (stepRatio ^ L)) ≥ B.batchB_pow (multAt L R kN (rem + 1)) := by
@@ -3325,7 +3325,7 @@ theorem expected_weight_internal {rem : ℕ} (hL : 0 < L) (hR : 0 < R) (hkN : 0 
       dsimp only [B, W, spareCost, stepRatio]
       rw [hP1, hP2, Nat.cast_prod]; exact hbs.1
     have hb0 : B.batchB_pow (batchMult L R kN rem) ≤
-        ((W + 1 : ℝ) ^ sys.activeSigs.card) * spareCost * ((19 : ℝ) ^ W) *
+        ((W + 1 : ℝ) ^ sys.activeSigs.card) * spareCost * ((37 : ℝ) ^ W) *
           ((Fintype.card (ExactP1 sys L R kN rem) : ℝ) * stepRatio) := by
       dsimp only [B, W, spareCost, stepRatio]
       rw [hP1]; exact hbs.2
@@ -3359,7 +3359,7 @@ theorem expected_weight_internal {rem : ℕ} (hL : 0 < L) (hR : 0 < R) (hkN : 0 
   have ht45_cancel : (sys.t ^ 45) ^ W * (sys.t⁻¹) ^ (45 * W) = 1 := by
     rw [← pow_mul, ← mul_pow, mul_inv_cancel₀ ht_pos.ne', one_pow]
   have hmult_pref : 0 ≤ (((W + 1 : ℝ) ^ sys.activeSigs.card) * spareCost) ^ L *
-      ((19 : ℝ) * sys.t ^ 45) ^ W := by
+      ((37 : ℝ) * sys.t ^ 45) ^ W := by
     apply mul_nonneg (pow_nonneg (mul_nonneg (by positivity) _) _) (pow_nonneg (by positivity) _)
     exact Finset.prod_nonneg fun _ _ => pow_nonneg (by positivity) _
   calc (subtreeExpectedWt sys L R kN fam) ^ (F L R) * sys.ρ ^ n
@@ -3367,12 +3367,12 @@ theorem expected_weight_internal {rem : ℕ} (hL : 0 < L) (hR : 0 < R) (hkN : 0 
           (A_loc * B.batchB_pow (multAt L R kN (rem + 1))) :=
         mul_le_mul_of_nonneg_left hAB hE_nn
     _ ≤ (subtreeExpectedWt sys L R kN fam) ^ (F L R) *
-          (A_loc * ((((W + 1 : ℝ) ^ sys.activeSigs.card) * spareCost) ^ L * ((19 : ℝ) ^ W) *
+          (A_loc * ((((W + 1 : ℝ) ^ sys.activeSigs.card) * spareCost) ^ L * ((37 : ℝ) ^ W) *
             (((Fintype.card (ExactP1 sys L R kN rem) : ℝ) ^ L) *
              ((Fintype.card (ExactP2 sys L R kN rem) : ℝ) ^ (L - 1)) *
              (stepRatio ^ L)))) :=
         mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_left hbatch_prod hA_nn) hE_nn
-    _ = (((W + 1 : ℝ) ^ sys.activeSigs.card) * spareCost) ^ L * ((19 : ℝ) * sys.t ^ 45) ^ W *
+    _ = (((W + 1 : ℝ) ^ sys.activeSigs.card) * spareCost) ^ L * ((37 : ℝ) * sys.t ^ 45) ^ W *
           ((sys.t⁻¹) ^ (45 * W) * A_loc *
             ((Fintype.card (ExactP1 sys L R kN rem) : ℝ) ^ L) *
             ((Fintype.card (ExactP2 sys L R kN rem) : ℝ) ^ (L - 1)) *
@@ -3380,15 +3380,15 @@ theorem expected_weight_internal {rem : ℕ} (hL : 0 < L) (hR : 0 < R) (hkN : 0 
         rw [mul_pow]
         have h1 : (sys.t ^ 45) ^ W * (sys.t⁻¹) ^ (45 * W) = 1 := ht45_cancel
         linear_combination (subtreeExpectedWt sys L R kN fam) ^ (F L R) * A_loc *
-          (((W + 1 : ℝ) ^ sys.activeSigs.card) * spareCost) ^ L * (19 : ℝ) ^ W *
+          (((W + 1 : ℝ) ^ sys.activeSigs.card) * spareCost) ^ L * (37 : ℝ) ^ W *
           (Fintype.card (ExactP1 sys L R kN rem) : ℝ) ^ L *
           (Fintype.card (ExactP2 sys L R kN rem) : ℝ) ^ (L - 1) * stepRatio ^ L * (-h1)
-    _ ≤ (((W + 1 : ℝ) ^ sys.activeSigs.card) * spareCost) ^ L * ((19 : ℝ) * sys.t ^ 45) ^ W *
+    _ ≤ (((W + 1 : ℝ) ^ sys.activeSigs.card) * spareCost) ^ L * ((37 : ℝ) * sys.t ^ 45) ^ W *
           (((n + 1 : ℝ) ^ B.totalAlts) * subtreeExpectedWt sys L R kN (internalFamily sys L R kN hL hR hkN fam)) :=
         mul_le_mul_of_nonneg_left hE_ge hmult_pref
     _ = ((n + 1 : ℝ) ^ B.totalAlts) *
           (((W + 1 : ℝ) ^ sys.activeSigs.card) * spareCost) ^ L *
-          ((19 : ℝ) * sys.t ^ 45) ^ W *
+          ((37 : ℝ) * sys.t ^ 45) ^ W *
           subtreeExpectedWt sys L R kN (internalFamily sys L R kN hL hR hkN fam) := by ring
 
 end TreeParams

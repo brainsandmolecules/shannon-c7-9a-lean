@@ -7,28 +7,22 @@ public import C9a.JointCodesProof
 namespace C9aShannon.JointEmbed
 
 open C9aShannon C9aShannon.Factors C9aShannon.Side9 C9aShannon.RefDAG
-open C9aShannon.JointData C9aShannon.JointCodes
+open C9aShannon.PrivDAGData C9aShannon.PrivateDAG C9aShannon.JointData C9aShannon.JointCodes
 
 instance : Inhabited PolInstr := ⟨⟨0, 0, [], 0⟩⟩
 instance : Inhabited CouplingSpec := ⟨⟨0, 0, 0, 0, [], 0, []⟩⟩
+instance : Inhabited ModeClassSpec := ⟨⟨0, 0, 0, 0, 1, 0, []⟩⟩
 
 /-!
-# Pillar 4c: Embedding Certified Joint & Closed Codes into `CopyCoord` and `JointWord` (`C9a/JointEmbed.lean`)
+# Pillar 4c: Embedding Certified Joint, Closed & Mode Codes into `CopyCoord` / `JointWord` (`C9a/JointEmbed.lean`)
 
-Provides the exact geometric realization required by `BilateralSystem`:
-1. Legal role predicate `c9aHasRole` (`P` = unconstrained, `Q` = separated from every even-parity
-   word in `I_w`) and constructive `c9aDefaultWord` for all 36 types.
-2. Coordinate embeddings `embedSlotSlice`, `embedClosedPriv`, `embedReqPriv` with exact `specCount`
-   and `PWSeparated` preservation.
-3. Closed internal codes `closedCode` (`P/Q(2)` and `P/Q(3)`) with `IsPartialCode`, `P`-vs-`Q`
-   separation, `Q`-vs-even separation, support confinement, and exact polynomial weight `closedPoly`.
-4. All 192 policies (`0..76` ordinary supply/request, `77..122` coupled 2-slot right requests,
-   `123..191` unused) with `c9aJointWords`, `c9aJointKind`, `c9aJointParRoles`, `c9aJointClassWt`,
-   pairwise `JointSeparated`, `HasRole` on every parent entry, support confinement, and `Q`-role
-   separation on marked local slot(s)!
+Provides the exact geometric realization required by `BilateralSystem` (v2: `Pool := Fin 36`,
+72 types, 384 joint shapes with `Option Role` `*`-omission parent demands, 107 policies incl.
+44 randomized 2-pool supply offers, 43 coupled 2-slot right requests, and 24 correlated
+free-prefix switching mode classes).
 -/
 
-/-! ## 1. Legal Role Predicate `c9aHasRole` & `c9aDefaultWord` -/
+/-! ## 1. Legal Role Predicate `c9aHasRole`, `c9aDefaultWord`, & Pool Encoding (`Fin 36`) -/
 
 /-- Role `false` (`P`) accepts any partial word; role `true` (`Q`) requires separation from every
     even-parity word `v ∈ I_w` (`InEvenSet seedEven seedOdd v`). -/
@@ -98,13 +92,94 @@ lemma wordContactMask_defaultWordQ {w : ℕ} (hw : 0 < w) :
   dsimp only
   omega
 
-/-- Constructive default legal word for every `(pool, role)` type. -/
+/-- Constructive default legal word for every `(pool, role)` type (all 72 types). -/
 def c9aDefaultWord (k : Pool) (a : Role) : {w : Word5 (poolWidth k) // c9aHasRole k a w} :=
   match a with
   | false => ⟨emptyPW _, trivial⟩
   | true =>
     ⟨defaultWordQ (poolWidth k),
       c9aHasRole_true_of_mask (Or.inr (wordContactMask_defaultWordQ (poolWidth_pos k)))⟩
+
+/-- Map a public pool entry (`1..18` → `0..17`, `101..118` → `18..35`) to `Pool := Fin 36`. -/
+def poolOfEntry (e : Int) : Pool :=
+  let v := if e ≤ 18 then e.toNat - 1 else e.toNat - 83
+  if hv : v < 36 then ⟨v, hv⟩ else ⟨0, by omega⟩
+
+/-- Inverse map `Pool := Fin 36` → public pool entry (`0..17` → `1..18`, `18..35` → `101..118`). -/
+def entryOfPool (k : Pool) : Int :=
+  if k.val < 18 then (k.val + 1 : Int) else (k.val + 83 : Int)
+
+lemma poolWidth_poolOfEntry {e : Int} (he : isPubPoolEntry e = true) :
+    poolWidth (poolOfEntry e) = entryWidth e := by
+  unfold isPubPoolEntry at he
+  rw [decide_eq_true_eq] at he
+  unfold poolOfEntry poolWidth entryWidth
+  rcases he with ⟨h1, h18⟩ | ⟨h101, h118⟩
+  · have hv : e.toNat - 1 < 36 := by omega
+    have hn0 : ¬ (e < 0) := by omega
+    simp only [h18, ↓reduceIte, hv, ↓reduceDIte, hn0]
+    split_ifs with h9
+    · have : (e.toNat : Int) = e := Int.toNat_of_nonneg (by omega)
+      omega
+    · have : (e.toNat : Int) = e := Int.toNat_of_nonneg (by omega)
+      have : ((e - 9).toNat : Int) = e - 9 := Int.toNat_of_nonneg (by omega)
+      omega
+  · have hn18 : ¬ (e ≤ 18) := by omega
+    have hn0 : ¬ (e < 0) := by omega
+    have hn9 : ¬ (e ≤ 9) := by omega
+    have hn48 : ¬ (e ≤ 48) := by omega
+    have hv : e.toNat - 83 < 36 := by omega
+    simp only [hn18, hn0, hn9, hn48, ↓reduceIte, hv, ↓reduceDIte]
+    have htn : (e.toNat : Int) = e := Int.toNat_of_nonneg (by omega)
+    have htn101 : ((e - 101).toNat : Int) = e - 101 := Int.toNat_of_nonneg (by omega)
+    omega
+
+lemma eq_emptyPW_of_specCount_zero {ι : Type*} [Fintype ι] {u : PartialWord ι}
+    (h : specCount u = 0) : u = emptyPW ι := by
+  funext i
+  unfold specCount at h
+  rw [Finset.card_eq_zero] at h
+  by_contra hne
+  have hsome : (u i).isSome = true := by cases hu : u i <;> simp [hu, emptyPW] at hne ⊢
+  have hmem : i ∈ Finset.univ.filter (fun x => (u x).isSome) :=
+    Finset.mem_filter.mpr ⟨Finset.mem_univ i, hsome⟩
+  rw [h] at hmem
+  exact Finset.notMem_empty i hmem
+
+lemma castWord5_emptyPW {w₁ w₂ : ℕ} (h : w₁ = w₂) :
+    castWord5 h (emptyPW (Fin w₁ × Fin 5)) = emptyPW (Fin w₂ × Fin 5) := by
+  subst h; rfl
+
+lemma wordContactMask_of_shapeRoles_some_true {sh : List Int} (u : ShapeWord sh)
+    (pos : Fin sh.length) (hr : (shapeRoles u)[pos.val]! = some true) :
+    wordContactMask seedEven seedOdd (u pos) = ⟨0, by omega⟩ ∨
+    wordContactMask seedEven seedOdd (u pos) = ⟨2, by omega⟩ := by
+  unfold shapeRoles at hr
+  rw [List.getElem!_eq_getElem?_getD, List.getElem?_map,
+      List.getElem?_eq_getElem (by simp [pos.isLt]), List.getElem_finRange,
+      Option.map_some, Option.getD_some] at hr
+  simp only [Fin.cast_mk, Fin.eta] at hr
+  by_cases h1 : sh.get pos > 18
+  · simp only [h1, ↓reduceIte] at hr; cases hr
+  · by_cases h2 : sh.get pos < 0
+    · simp only [h1, h2, ↓reduceIte] at hr; cases hr
+    · by_cases h3 : specCount (u pos) = 0
+      · simp only [h1, h2, h3, ↓reduceIte] at hr; cases hr
+      · simp only [h1, h2, h3, ↓reduceIte, Option.some.injEq, decide_eq_true_eq] at hr
+        exact hr
+
+lemma specCount_zero_of_shapeRoles_none {sh : List Int} (u : ShapeWord sh)
+    (pos : Fin sh.length) (h1 : ¬ sh.get pos > 18) (h2 : ¬ sh.get pos < 0)
+    (hr : (shapeRoles u)[pos.val]! = none) :
+    specCount (u pos) = 0 := by
+  unfold shapeRoles at hr
+  rw [List.getElem!_eq_getElem?_getD, List.getElem?_map,
+      List.getElem?_eq_getElem (by simp [pos.isLt]), List.getElem_finRange,
+      Option.map_some, Option.getD_some] at hr
+  simp only [Fin.cast_mk, Fin.eta, h1, h2, ↓reduceIte] at hr
+  by_cases h3 : specCount (u pos) = 0
+  · exact h3
+  · simp [h3] at hr
 
 /-! ## 2. Disjoint Coordinate Embeddings into `CopyCoord` -/
 
@@ -342,7 +417,7 @@ lemma pwSeparated_embedReqPriv (side : Bool) (slot : Slot) (p : Fin 3) {w : ℕ}
 
 /-! ## 3. Certified Closed Internal Codes (`P/Q(2)` and `P/Q(3)`) in `CopyCoord` -/
 
-def closedShapeId (is3 : Bool) : Fin 92 :=
+def closedShapeId (is3 : Bool) : Fin numJointShapes :=
   if is3 then ⟨closedShape3, by decide⟩ else ⟨closedShape2, by decide⟩
 
 def closedWidth (is3 : Bool) : ℕ := if is3 then 3 else 2
@@ -357,32 +432,32 @@ private theorem closed_shapes_meta :
     entryWidth ((jointShapes[closedShape3]!)[0]!) ≤ 15 ∧
     entryWidth ((jointShapes[closedShape3]!)[1]!) ≤ 15 ∧
     entryWidth ((jointShapes[closedShape3]!)[2]!) = 3 ∧
-    entryWidth ((jointShapes[closedShape3]!)[3]!) ≤ 15 ∧
-    (jointShapes[closedShape2]!)[2]! ≤ 18 ∧
-    (jointShapes[closedShape3]!)[2]! ≤ 18 := by
+    entryWidth ((jointShapes[closedShape3]!)[3]!) ≤ 15 := by
   decide +kernel
 
 private theorem closedPoly_eq_lookup :
     ∀ is3 isQ : Bool,
-      closedPoly is3 isQ = lookupShapePoly (closedShapeId is3).val [false, false, isQ, false] := by
+      closedPoly is3 isQ = lookupShapePoly (closedShapeId is3).val [none, none, some isQ, none] := by
   decide +kernel
 
 lemma closed_sh_len (is3 : Bool) : (jointShapes[(closedShapeId is3).val]!).length = 4 := by
   cases is3 <;> [exact closed_shapes_meta.1; exact closed_shapes_meta.2.1]
 
-private theorem closed_entry2_le18 :
-    ∀ is3 : Bool, (jointShapes[(closedShapeId is3).val]!).get ⟨2, by rw [closed_sh_len]; decide⟩ ≤ 18 := by
-  decide +kernel
+private lemma list_get_eq_getElem! {α : Type*} [Inhabited α] (l : List α) (i : ℕ) (hi : i < l.length) :
+    l.get ⟨i, hi⟩ = l[i]! := by
+  simp [List.get_eq_getElem, List.getElem!_eq_getElem?_getD, List.getElem?_eq_getElem hi]
 
 lemma closed_w_eq (is3 : Bool) :
     entryWidth ((jointShapes[(closedShapeId is3).val]!).get ⟨2, by rw [closed_sh_len]; omega⟩) =
       closedWidth is3 := by
+  rw [list_get_eq_getElem!]
   cases is3
   · exact closed_shapes_meta.2.2.2.2.1
   · exact closed_shapes_meta.2.2.2.2.2.2.2.2.1
 
 lemma closed_priv_le (is3 : Bool) (i : Fin 4) (hi : i.val ≠ 2) :
     entryWidth ((jointShapes[(closedShapeId is3).val]!).get ⟨i.val, by rw [closed_sh_len]; exact i.isLt⟩) ≤ 15 := by
+  rw [list_get_eq_getElem!]
   rcases i with ⟨v, hv⟩
   cases is3 <;> interval_cases v
   · exact closed_shapes_meta.2.2.1
@@ -392,7 +467,7 @@ lemma closed_priv_le (is3 : Bool) (i : Fin 4) (hi : i.val ≠ 2) :
   · exact closed_shapes_meta.2.2.2.2.2.2.1
   · exact closed_shapes_meta.2.2.2.2.2.2.2.1
   · exact absurd rfl hi
-  · exact closed_shapes_meta.2.2.2.2.2.2.2.2.2.1
+  · exact closed_shapes_meta.2.2.2.2.2.2.2.2.2
 
 /-- Embed a `ShapeWord` of `closedShape2`/`closedShape3` into `CopyCoord` (slot slice + 3 `closedPriv`). -/
 def embedClosed (side : Bool) (slot : Slot) (offset : ℕ) (is3 : Bool)
@@ -489,20 +564,16 @@ lemma pwSeparated_embedClosed (side : Bool) (slot : Slot) (offset : ℕ) (is3 : 
   have h3 : 3 < (jointShapes[(closedShapeId is3).val]!).length := by rw [hlen]; decide
   have hv_lt : idx.val < 4 := by omega
   interval_cases hv : idx.val
-  · have hi : idx = ⟨0, h0⟩ := Fin.ext hv
-    subst hi
+  · have hi : idx = ⟨0, h0⟩ := Fin.ext hv; subst hi
     exact h_mem hd_u hd_v (by simp) (by simp)
       (pwSeparated_embedClosedPriv side ⟨0, by omega⟩ (closed_priv_le is3 ⟨0, by omega⟩ (by simp)) hsep)
-  · have hi : idx = ⟨1, h1⟩ := Fin.ext hv
-    subst hi
+  · have hi : idx = ⟨1, h1⟩ := Fin.ext hv; subst hi
     exact h_mem hd_u hd_v (by simp) (by simp)
       (pwSeparated_embedClosedPriv side ⟨1, by omega⟩ (closed_priv_le is3 ⟨1, by omega⟩ (by simp)) hsep)
-  · have hi : idx = ⟨2, h2⟩ := Fin.ext hv
-    subst hi
+  · have hi : idx = ⟨2, h2⟩ := Fin.ext hv; subst hi
     exact h_mem hd_u hd_v (by simp) (by simp)
       (pwSeparated_embedSlotSlice side slot offset hoff (pwSeparated_castWord5 (closed_w_eq is3) hsep))
-  · have hi : idx = ⟨3, h3⟩ := Fin.ext hv
-    subst hi
+  · have hi : idx = ⟨3, h3⟩ := Fin.ext hv; subst hi
     exact h_mem hd_u hd_v (by simp) (by simp)
       (pwSeparated_embedClosedPriv side ⟨2, by omega⟩ (closed_priv_le is3 ⟨3, by omega⟩ (by simp)) hsep)
 
@@ -540,7 +611,7 @@ noncomputable def closedCode (side : Bool) (slot : Slot) (offset : ℕ) (is3 isQ
     (hoff : offset + closedWidth is3 ≤ slotWidth slot) : Finset (PartialWord CopyCoord) :=
   open scoped Classical in
   ((shape_codes_exist (closedShapeId is3)).choose.filter fun u =>
-    shapeRoles u = [false, false, isQ, false]).image
+    shapeRoles u = [none, none, some isQ, none]).image
     (embedClosed side slot offset is3 hoff)
 
 lemma closedCode_valid (side : Bool) (slot : Slot) (offset : ℕ) (is3 isQ : Bool)
@@ -575,16 +646,11 @@ lemma closedCode_Q_sep_even (side : Bool) (slot : Slot) (offset : ℕ) (is3 : Bo
   simp only [closedCode, Finset.mem_image, Finset.mem_filter] at hx
   rcases hx with ⟨u, ⟨_, hru⟩, rfl⟩
   have hlen := closed_sh_len is3
-  have hget2 : (shapeRoles u)[2]? = some true := by rw [hru]; rfl
-  unfold shapeRoles at hget2
-  rw [List.getElem?_map, List.getElem?_eq_getElem (by simp [hlen]), List.getElem_finRange] at hget2
-  simp only [Option.map_some, Option.some.injEq] at hget2
-  have hle18 : ¬ ((jointShapes[(closedShapeId is3).val]!).get ⟨2, by omega⟩ > 18) :=
-    not_lt.mpr (closed_entry2_le18 is3)
-  simp only [Fin.cast_mk, hle18, ↓reduceIte, decide_eq_true_eq] at hget2
+  have hget2 : (shapeRoles u)[2]! = some true := by rw [hru]; rfl
+  have hmask := wordContactMask_of_shapeRoles_some_true u ⟨2, by omega⟩ hget2
   have hcast_mask : wordContactMask seedEven seedOdd (castWord5 (closed_w_eq is3) (u ⟨2, by omega⟩)) = ⟨0, by omega⟩ ∨
       wordContactMask seedEven seedOdd (castWord5 (closed_w_eq is3) (u ⟨2, by omega⟩)) = ⟨2, by omega⟩ := by
-    rw [wordContactMask_castWord5]; exact hget2
+    rw [wordContactMask_castWord5]; exact hmask
   have hsep_w := wordContactMask_odd_sep seedEven seedOdd hcast_mask hv
   rcases pwSeparated_embedSlotSlice side slot offset hoff hsep_w with ⟨c, a, b, ha, hb, hna⟩
   refine ⟨c, a, b, ?_, hb, hna⟩
@@ -609,7 +675,7 @@ lemma closedCode_weight (side : Bool) (slot : Slot) (offset : ℕ) (is3 isQ : Bo
   unfold pwWeight closedCode
   have hinj : Set.InjOn (embedClosed side slot offset is3 hoff)
       (((shape_codes_exist (closedShapeId is3)).choose.filter fun u =>
-        shapeRoles u = [false, false, isQ, false]) : Set _) := by
+        shapeRoles u = [none, none, some isQ, none]) : Set _) := by
     intro u hu v hv heq
     by_contra hne
     have hsep := pwSeparated_embedClosed side slot offset is3 hoff
@@ -618,12 +684,12 @@ lemma closedCode_weight (side : Bool) (slot : Slot) (offset : ℕ) (is3 isQ : Bo
     exact pwSeparated_ne hsep heq
   rw [Finset.sum_image hinj]
   simp_rw [specCount_embedClosed]
-  rw [(shape_codes_exist (closedShapeId is3)).choose_spec.2 t ht [false, false, isQ, false],
+  rw [(shape_codes_exist (closedShapeId is3)).choose_spec.2 t ht [none, none, some isQ, none],
       closedPoly_eq_lookup]
 
-/-! ## 4. All 192 Policies & Unified `JointWord` Embeddings -/
+/-! ## 4. All 192 Policies (`0..106` ordinary, `107..149` coupled, `150..191` unused) & `JointWord` Embeddings -/
 
-/-- Policy classification (`0..76` from `JointData.policies`, `77..122` coupled, `123..191` unused). -/
+/-- Policy classification (`0..106` from `JointData.policies`, `107..149` coupled, `150..191` unused). -/
 def c9aIsSupPol (g : Pol) : Bool :=
   if h : g.val < policies.size then
     match policies[g.val] with
@@ -636,7 +702,7 @@ def c9aSupPolWidth (g : Pol) : ℕ :=
     match policies[g.val] with
     | inst :: _ =>
       match inst.entries with
-      | e :: _ => (e.toNat - 1) % 9 + 1
+      | e :: _ => entryWidth e
       | [] => 1
     | [] => 1
   else 1
@@ -644,17 +710,17 @@ def c9aSupPolWidth (g : Pol) : ℕ :=
 def supProbNum (g : Pol) (k : Pool) : ℕ :=
   if h : g.val < policies.size then
     (policies[g.val]).foldl (fun acc inst =>
-      if inst.distPos == -1 && inst.entries == [(k.val + 1 : Int)] then acc + inst.probNum else acc) 0
+      if inst.distPos == -1 && inst.entries == [entryOfPool k] then acc + inst.probNum else acc) 0
   else 0
 
 noncomputable def c9aSupProb (g : Pol) (k : Pool) : ℝ :=
   (supProbNum g k : ℝ) / (c9aPROB : ℝ)
 
-/-- Check all structural invariants of `policies` (77) and `couplings` (46) inside the kernel! -/
+/-- Check all structural invariants of `policies` (107) and `couplings` (43) inside the kernel! -/
 def checkPoliciesAndCouplings : Bool :=
-  (policies.size == 77) &&
-  (couplings.size == 46) &&
-  (List.range 77).all (fun h =>
+  (policies.size == numPolicies) &&
+  (couplings.size == numCouplings) &&
+  (List.range numPolicies).all (fun h =>
     let pol := policies[h]!
     !pol.isEmpty &&
     let isSup := (pol[0]!).distPos == -1
@@ -665,13 +731,13 @@ def checkPoliciesAndCouplings : Bool :=
         (inst.distPos == -1) &&
         (inst.entries.length == 1) &&
         let e := inst.entries[0]!
-        decide (1 ≤ e ∧ e ≤ 18) &&
-        (((e.toNat - 1) % 9 + 1) == (((pol[0]!).entries[0]!.toNat - 1) % 9 + 1))
+        isPubPoolEntry e &&
+        (entryWidth e == entryWidth ((pol[0]!).entries[0]!))
       else
         decide (0 ≤ inst.distPos) &&
         let dp := inst.distPos.toNat
         let sh := jointShapes[inst.shapeId]!
-        decide (inst.shapeId < 92) &&
+        decide (inst.shapeId < numJointShapes) &&
         (inst.entries.length == sh.length) &&
         decide (dp < inst.entries.length) &&
         decide (inst.entries[dp]! ≤ 18) &&
@@ -679,42 +745,44 @@ def checkPoliciesAndCouplings : Bool :=
         ((List.range sh.length).all fun i =>
           let e := inst.entries[i]!
           (entryWidth e == entryWidth (sh[i]!)) &&
+          (if isPubPoolEntry e && decide (i ≠ dp) then decide ((1 : Int) ≤ sh[i]! ∧ sh[i]! ≤ 9) else true) &&
           if i == dp then decide (e ≤ 18)
-          else decide ((1 ≤ e ∧ e ≤ 18) ∨ (19 ≤ e ∧ e ≤ 32))) &&
-        decide (((List.range sh.length).filter fun i => decide (inst.entries[i]! > 18)).length ≤ 3) &&
-        decide (((List.range sh.length).filter fun i => decide (i ≠ dp ∧ 1 ≤ inst.entries[i]! ∧ inst.entries[i]! ≤ 18)).length ≤ 3)) &&
-  (List.range 46).all (fun ci =>
+          else (isPubPoolEntry e || decide ((19 : Int) ≤ e ∧ e ≤ 48))) &&
+        decide (((List.range sh.length).filter fun i => decide ((19 : Int) ≤ inst.entries[i]! ∧ inst.entries[i]! ≤ 48)).length ≤ 3) &&
+        decide (((List.range sh.length).filter fun i => decide (i ≠ dp) && isPubPoolEntry (inst.entries[i]!)).length ≤ 3)) &&
+  (List.range numCouplings).all (fun ci =>
     let c := couplings[ci]!
     let sh := jointShapes[c.shapeId]!
-    decide (c.shapeId < 92) &&
+    decide (c.shapeId < numJointShapes) &&
     ((c.slotA == 1 && c.slotB == 2) || (c.slotA == 2 && c.slotB == 1)) &&
     (c.entries.length == sh.length) &&
     decide (c.posJ < sh.length) && decide (c.posK < sh.length) && decide (c.posJ ≠ c.posK) &&
-    decide (1 ≤ c.entries[c.posJ]! ∧ c.entries[c.posJ]! ≤ 18) &&
-    decide (1 ≤ c.entries[c.posK]! ∧ c.entries[c.posK]! ≤ 18) &&
+    decide ((1 : Int) ≤ c.entries[c.posJ]! ∧ c.entries[c.posJ]! ≤ 18) &&
+    decide ((1 : Int) ≤ c.entries[c.posK]! ∧ c.entries[c.posK]! ≤ 18) &&
     decide (entryWidth (sh[c.posJ]!) ≤ 9) &&
     decide (entryWidth (sh[c.posK]!) ≤ 9) &&
     ((List.range sh.length).all fun i =>
       let e := c.entries[i]!
       (entryWidth e == entryWidth (sh[i]!)) &&
-      decide ((1 ≤ e ∧ e ≤ 18) ∨ (19 ≤ e ∧ e ≤ 32))) &&
-    decide (((List.range sh.length).filter fun i => decide (c.entries[i]! > 18)).length ≤ 3) &&
-    decide (((List.range sh.length).filter fun i => decide (i ≠ c.posJ ∧ i ≠ c.posK ∧ 1 ≤ c.entries[i]! ∧ c.entries[i]! ≤ 18)).length ≤ 3))
+      (if isPubPoolEntry e && decide (i ≠ c.posJ ∧ i ≠ c.posK) then decide ((1 : Int) ≤ sh[i]! ∧ sh[i]! ≤ 9) else true) &&
+      (isPubPoolEntry e || decide ((19 : Int) ≤ e ∧ e ≤ 48))) &&
+    decide (((List.range sh.length).filter fun i => decide ((19 : Int) ≤ c.entries[i]! ∧ c.entries[i]! ≤ 48)).length ≤ 3) &&
+    decide (((List.range sh.length).filter fun i => decide (i ≠ c.posJ ∧ i ≠ c.posK) && isPubPoolEntry (c.entries[i]!)).length ≤ 3))
 
 theorem policies_and_couplings_ok : checkPoliciesAndCouplings = true := by decide +kernel
 
 private theorem supProb_sum_num_ok :
-    (List.finRange 77).all (fun h =>
-      let g : Pol := ⟨h.val, by omega⟩
+    (List.finRange numPolicies).all (fun h =>
+      let g : Pol := ⟨h.val, lt_trans h.isLt (by decide)⟩
       if c9aIsSupPol g then
-        ((List.finRange 18).map (fun k => supProbNum g k)).sum == c9aPROB
+        ((List.finRange 36).map (fun k => supProbNum g k)).sum == c9aPROB
       else true) = true := by
   decide +kernel
 
 private theorem supProb_support_ok :
-    (List.finRange 77).all (fun h =>
-      let g : Pol := ⟨h.val, by omega⟩
-      (List.finRange 18).all fun k =>
+    (List.finRange numPolicies).all (fun h =>
+      let g : Pol := ⟨h.val, lt_trans h.isLt (by decide)⟩
+      (List.finRange 36).all fun k =>
         if 0 < supProbNum g k then poolWidth k == c9aSupPolWidth g else true) = true := by
   decide +kernel
 
@@ -728,8 +796,8 @@ lemma c9aSupProb_support (g : Pol) (k : Pool) (hpos : 0 < c9aSupProb g k) :
     by_contra h0
     have hze : supProbNum g k = 0 := by omega
     rw [hze] at hpos; simp at hpos
-  have hsz : policies.size = 77 := by decide +kernel
-  have hg : g.val < 77 := by
+  have hsz : policies.size = numPolicies := by decide +kernel
+  have hg : g.val < numPolicies := by
     by_contra hge
     unfold supProbNum at hnum
     rw [dite_eq_right_of_eq_false (eq_false (by omega))] at hnum; omega
@@ -745,8 +813,8 @@ lemma c9aPROB_pos : (0 : ℝ) < (c9aPROB : ℝ) :=
 
 lemma c9aSupProb_sum (g : Pol) (hsup : c9aIsSupPol g = true) :
     ∑ k : Pool, c9aSupProb g k = 1 := by
-  have hsz : policies.size = 77 := by decide +kernel
-  have hg : g.val < 77 := by
+  have hsz : policies.size = numPolicies := by decide +kernel
+  have hg : g.val < numPolicies := by
     unfold c9aIsSupPol at hsup
     split_ifs at hsup with hlt
     omega
@@ -766,11 +834,11 @@ lemma c9aSupProb_sum (g : Pol) (hsup : c9aIsSupPol g = true) :
 /-! ### Request Instruction Types & Generic Shape-to-`JointWord` Embedding -/
 
 /-- Request instruction index for policy `g : Pol`:
-    - `g < 77` & non-supply: `Fin (policies[g.val]!).length`
-    - `77 ≤ g < 123` (coupled): `Fin 1`
-    - `123 ≤ g` (unused) or supply: `Fin 1` -/
+    - `g < 107` & non-supply: `Fin (policies[g.val]!).length`
+    - `107 ≤ g < 150` (coupled): `Fin 1`
+    - `150 ≤ g` (unused) or supply: `Fin 1` -/
 def C9aReqInstr (g : Pol) : Type :=
-  if g.val < 77 ∧ c9aIsSupPol g = false then Fin (policies[g.val]!).length else Fin 1
+  if g.val < numPolicies ∧ c9aIsSupPol g = false then Fin (policies[g.val]!).length else Fin 1
 
 instance (g : Pol) : Fintype (C9aReqInstr g) := by
   unfold C9aReqInstr; split_ifs <;> infer_instance
@@ -778,13 +846,13 @@ instance (g : Pol) : Fintype (C9aReqInstr g) := by
 instance (g : Pol) : DecidableEq (C9aReqInstr g) := by
   unfold C9aReqInstr; split_ifs <;> infer_instance
 
-def reqInstrEquiv {g : Pol} (h : g.val < 77 ∧ c9aIsSupPol g = false) :
+def reqInstrEquiv {g : Pol} (h : g.val < numPolicies ∧ c9aIsSupPol g = false) :
     C9aReqInstr g ≃ Fin (policies[g.val]!).length :=
   Equiv.cast (by unfold C9aReqInstr; simp [h])
 
 /-- Exact rational instruction probability (`sum = 1` for every non-supply policy). -/
 noncomputable def c9aReqProb (g : Pol) (inst : C9aReqInstr g) : ℝ :=
-  if h : g.val < 77 ∧ c9aIsSupPol g = false then
+  if h : g.val < numPolicies ∧ c9aIsSupPol g = false then
     (((policies[g.val]!).get (reqInstrEquiv h inst)).probNum : ℝ) / (c9aPROB : ℝ)
   else 1
 
@@ -793,8 +861,8 @@ lemma c9aReqProb_nonneg (g : Pol) (inst : C9aReqInstr g) : 0 ≤ c9aReqProb g in
 
 lemma c9aReqProb_sum (g : Pol) (hreq : c9aIsSupPol g = false) :
     ∑ inst : C9aReqInstr g, c9aReqProb g inst = 1 := by
-  by_cases hg : g.val < 77
-  · have hcond : g.val < 77 ∧ c9aIsSupPol g = false := ⟨hg, hreq⟩
+  by_cases hg : g.val < numPolicies
+  · have hcond : g.val < numPolicies ∧ c9aIsSupPol g = false := ⟨hg, hreq⟩
     have hpol := policies_and_couplings_ok
     unfold checkPoliciesAndCouplings at hpol
     simp only [Bool.and_eq_true, beq_iff_eq] at hpol
@@ -807,7 +875,6 @@ lemma c9aReqProb_sum (g : Pol) (hreq : c9aIsSupPol g = false) :
       | nil => intro acc; simp
       | cons x xs ih => intro acc; simp only [List.foldl_cons, List.map_cons, List.sum_cons, ih]; omega
     rw [hfold_sum, Nat.zero_add] at hsum_fold
-    -- Evaluate sum over `C9aReqInstr g = Fin (policies[g.val]!).length`
     rw [← Equiv.sum_comp (reqInstrEquiv hcond).symm]
     have hterm : ∀ i : Fin (policies[g.val]!).length,
         c9aReqProb g ((reqInstrEquiv hcond).symm i) = (((policies[g.val]!).get i).probNum : ℝ) / (c9aPROB : ℝ) := by
@@ -818,14 +885,14 @@ lemma c9aReqProb_sum (g : Pol) (hreq : c9aIsSupPol g = false) :
       rw [Fin.sum_univ_def]
       congr 1; apply List.ext_getElem <;> simp
     rw [hlist_sum, hsum_fold, div_self c9aPROB_pos.ne']
-  · have hcond : ¬ (g.val < 77 ∧ c9aIsSupPol g = false) := fun h => hg h.1
+  · have hcond : ¬ (g.val < numPolicies ∧ c9aIsSupPol g = false) := fun h => hg h.1
     let e : Fin 1 ≃ C9aReqInstr g := Equiv.cast (by unfold C9aReqInstr; simp [hcond])
     rw [← Equiv.sum_comp e]
     simp [c9aReqProb, hcond]
 
-/-- Unified instruction descriptor for any active request policy (`g < 77` non-supply or `77 ≤ g < 123`). -/
+/-- Unified instruction descriptor for any active request policy (`g < 107` non-supply or `107 ≤ g < 150`). -/
 structure ReqDesc where
-  shapeId : Fin 92
+  shapeId : Fin numJointShapes
   entries : List Int
   isCoupled : Bool
   posJ : ℕ
@@ -833,37 +900,35 @@ structure ReqDesc where
   slotA : Slot
   slotB : Slot
 
-/-- Extract the `ReqDesc` of any `(g, inst)` (`none` for supply or unused policies `≥ 123`). -/
+/-- Extract the `ReqDesc` of any `(g, inst)` (`none` for supply or unused policies `≥ 150`). -/
 def reqDescOf (g : Pol) (inst : C9aReqInstr g) : Option ReqDesc :=
-  if h1 : g.val < 77 ∧ c9aIsSupPol g = false then
+  if h1 : g.val < numPolicies ∧ c9aIsSupPol g = false then
     let pi := (policies[g.val]!).get (reqInstrEquiv h1 inst)
-    if hsid : pi.shapeId < 92 then
+    if hsid : pi.shapeId < numJointShapes then
       some ⟨⟨pi.shapeId, hsid⟩, pi.entries, false, pi.distPos.toNat, 0, ⟨0, by omega⟩, ⟨1, by omega⟩⟩
     else none
-  else if h2 : 77 ≤ g.val ∧ g.val < 123 then
-    let c := couplings[g.val - 77]!
-    if hsid : c.shapeId < 92 then
+  else if h2 : numPolicies ≤ g.val ∧ g.val < numActivePols then
+    let c := couplings[g.val - numPolicies]!
+    if hsid : c.shapeId < numJointShapes then
       let sA : Slot := if c.slotA == 1 then ⟨1, by omega⟩ else ⟨2, by omega⟩
       let sB : Slot := if c.slotB == 1 then ⟨1, by omega⟩ else ⟨2, by omega⟩
       some ⟨⟨c.shapeId, hsid⟩, c.entries, true, c.posJ, c.posK, sA, sB⟩
     else none
   else none
 
-/-- Indices of parent entries in a `ReqDesc` (`i ≠ posJ`, and if coupled `i ≠ posK`, with `1 ≤ entries[i] ≤ 18`). -/
+/-- Indices of parent entries in a `ReqDesc` (`i ≠ posJ`, and if coupled `i ≠ posK`, with `isPubPoolEntry`). -/
 def descParIndices (d : ReqDesc) : List ℕ :=
   (List.range d.entries.length).filter fun i =>
     decide (i ≠ d.posJ) && (if d.isCoupled then decide (i ≠ d.posK) else true) &&
-    decide (1 ≤ d.entries[i]! ∧ d.entries[i]! ≤ 18)
+    isPubPoolEntry (d.entries[i]!)
 
-/-- Indices of private entries in a `ReqDesc` (`entries[i] > 18`). -/
+/-- Indices of private entries in a `ReqDesc` (`19 ≤ entries[i] ≤ 48`). -/
 def descPrivIndices (d : ReqDesc) : List ℕ :=
-  (List.range d.entries.length).filter fun i => decide (d.entries[i]! > 18)
+  (List.range d.entries.length).filter fun i => decide (19 ≤ d.entries[i]! ∧ d.entries[i]! ≤ 48)
 
 /-- Parent pools extracted from a `ReqDesc`. -/
 def descParPools (d : ReqDesc) : List Pool :=
-  (descParIndices d).map fun i =>
-    let v := (d.entries[i]!).toNat - 1
-    if hv : v < 18 then ⟨v, hv⟩ else ⟨0, by omega⟩
+  (descParIndices d).map fun i => poolOfEntry (d.entries[i]!)
 
 /-- Parent pools list `reqParPools g inst` for `BilateralSystem`. -/
 def c9aReqParPools (g : Pol) (inst : C9aReqInstr g) : List Pool :=
@@ -888,8 +953,10 @@ structure ValidReqDesc (d : ReqDesc) : Prop where
     entryWidth (d.entries[i.val]!) = entryWidth ((jointShapes[d.shapeId.val]!).get i)
   hentries : ∀ i : Fin (jointShapes[d.shapeId.val]!).length,
     if i.val = d.posJ then d.entries[i.val]! ≤ 18
-    else (1 ≤ d.entries[i.val]! ∧ d.entries[i.val]! ≤ 18) ∨
-         (19 ≤ d.entries[i.val]! ∧ d.entries[i.val]! ≤ 32)
+    else isPubPoolEntry (d.entries[i.val]!) = true ∨ (19 ≤ d.entries[i.val]! ∧ d.entries[i.val]! ≤ 48)
+  hpar_shape : ∀ i : Fin (jointShapes[d.shapeId.val]!).length,
+    i.val ∈ descParIndices d →
+      1 ≤ (jointShapes[d.shapeId.val]!).get i ∧ (jointShapes[d.shapeId.val]!).get i ≤ 9
   hpriv_len : (descPrivIndices d).length ≤ 3
   hpar_len : (descParIndices d).length ≤ 3
   hpriv_w : ∀ (i : ℕ) (hi : i ∈ descPrivIndices d), i < (jointShapes[d.shapeId.val]!).length ∧
@@ -903,7 +970,7 @@ lemma reqDescOf_valid {g : Pol} {inst : C9aReqInstr g} {d : ReqDesc}
   simp only [Bool.and_eq_true, beq_iff_eq] at hpol
   have hew_all := List.all_eq_true.mp entryWidth_pos_check
   unfold reqDescOf at hd
-  by_cases h1 : g.val < 77 ∧ c9aIsSupPol g = false
+  by_cases h1 : g.val < numPolicies ∧ c9aIsSupPol g = false
   · rw [dite_eq_left_of_eq_true (eq_true h1)] at hd
     dsimp only at hd
     split_ifs at hd with hsid1
@@ -911,7 +978,7 @@ lemma reqDescOf_valid {g : Pol} {inst : C9aReqInstr g} {d : ReqDesc}
       have hp := List.all_eq_true.mp hpol.1.2 g.val (List.mem_range.mpr h1.1)
       simp only [Bool.and_eq_true, beq_iff_eq] at hp
       have hnotSup : ((policies[g.val]!)[0]!).distPos ≠ -1 := by
-        have hsz : policies.size = 77 := hpol.1.1.1
+        have hsz : policies.size = numPolicies := hpol.1.1.1
         have hsupF := h1.2
         unfold c9aIsSupPol at hsupF
         rw [dite_eq_left_of_eq_true (eq_true (by omega))] at hsupF
@@ -929,8 +996,7 @@ lemma reqDescOf_valid {g : Pol} {inst : C9aReqInstr g} {d : ReqDesc}
           rw [hget0]; intro heq; simp [heq] at hsupF
       set i : Fin (policies[g.val]!).length := reqInstrEquiv h1 inst
       have hpi := List.all_eq_true.mp hp.2.2 ((policies[g.val]!).get i) (List.get_mem _ _)
-      simp only [hnotSup, ↓reduceIte, Bool.and_eq_true, decide_eq_true_eq,
-        beq_iff_eq] at hpi
+      simp only [hnotSup, ↓reduceIte, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hpi
       rcases hpi with ⟨hdp0, ⟨⟨⟨⟨⟨⟨⟨hsid_lt, hlen⟩, hdp_lt⟩, hdp_le18⟩, hdp_w⟩, hall_i⟩, hpriv_le⟩, hpar_le⟩⟩
       have hlen_eq : ((policies[g.val]!).get i).entries.length = (jointShapes[((policies[g.val]!).get i).shapeId]!).length := hlen
       change ValidReqDesc (ReqDesc.mk ⟨((policies[g.val]!).get i).shapeId, hsid_lt⟩
@@ -938,7 +1004,7 @@ lemma reqDescOf_valid {g : Pol} {inst : C9aReqInstr g} {d : ReqDesc}
         ((policies[g.val]!).get i).distPos.toNat 0 ⟨0, by omega⟩ ⟨1, by omega⟩)
       refine ⟨hlen_eq, by change ((policies[g.val]!).get i).distPos.toNat < _; rw [← hlen_eq]; exact hdp_lt,
         hdp_le18, ?_, (fun hc => by cases hc), (fun hc => by cases hc),
-        (fun hc => by cases hc), (fun hc => by cases hc), ?_, ?_, ?_, ?_, ?_⟩
+        (fun hc => by cases hc), (fun hc => by cases hc), ?_, ?_, ?_, ?_, ?_, ?_⟩
       · have hlt_dp : ((policies[g.val]!).get i).distPos.toNat < (jointShapes[((policies[g.val]!).get i).shapeId]!).length := by
           rw [← hlen_eq]; exact hdp_lt
         rw [List.getElem!_eq_getElem?_getD, List.getElem?_eq_getElem hlt_dp, Option.getD_some] at hdp_w
@@ -947,7 +1013,7 @@ lemma reqDescOf_valid {g : Pol} {inst : C9aReqInstr g} {d : ReqDesc}
         have hk := List.all_eq_true.mp hall_i k.val (List.mem_range.mpr k.isLt)
         simp only [Bool.and_eq_true, beq_iff_eq] at hk
         simpa [List.get_eq_getElem, List.getElem!_eq_getElem?_getD,
-          List.getElem?_eq_getElem k.isLt] using hk.1
+          List.getElem?_eq_getElem k.isLt] using hk.1.1
       · intro k
         have hk := List.all_eq_true.mp hall_i k.val (List.mem_range.mpr k.isLt)
         simp only [Bool.and_eq_true, beq_iff_eq] at hk
@@ -957,15 +1023,19 @@ lemma reqDescOf_valid {g : Pol} {inst : C9aReqInstr g} {d : ReqDesc}
         · simp only [hkeq, ↓reduceIte]
           simp only [hkeq, ↓reduceIte, decide_eq_true_eq] at h2; exact h2
         · simp only [hkeq, ↓reduceIte]
-          simp only [hkeq, ↓reduceIte, decide_eq_true_eq] at h2; exact h2
+          simp only [hkeq, ↓reduceIte, Bool.or_eq_true, decide_eq_true_eq] at h2; exact h2
+      · intro k hkmem
+        have hk := List.all_eq_true.mp hall_i k.val (List.mem_range.mpr k.isLt)
+        simp only [Bool.and_eq_true] at hk
+        have hpar_f := (List.mem_filter.mp hkmem).2
+        simp only [Bool.and_eq_true, Bool.false_eq_true, ↓reduceIte, Bool.and_true, decide_eq_true_eq] at hpar_f
+        have hmid := hk.1.2
+        split_ifs at hmid with hcnd
+        · simp only [decide_eq_true_eq] at hmid
+          simpa [List.get_eq_getElem, List.getElem!_eq_getElem?_getD, List.getElem?_eq_getElem k.isLt] using hmid
+        · exact absurd ⟨hpar_f.2, hpar_f.1⟩ hcnd
       · unfold descPrivIndices; dsimp only; rw [hlen_eq]; exact hpriv_le
-      · unfold descParIndices; simp only [Bool.false_eq_true, ↓reduceIte, Bool.and_true, hlen_eq]
-        have hfeq : (fun k => decide (k ≠ ((policies[g.val]!).get i).distPos.toNat) &&
-            decide (1 ≤ ((policies[g.val]!).get i).entries[k]! ∧ ((policies[g.val]!).get i).entries[k]! ≤ 18)) =
-          (fun k => decide (k ≠ ((policies[g.val]!).get i).distPos.toNat ∧
-            1 ≤ ((policies[g.val]!).get i).entries[k]! ∧ ((policies[g.val]!).get i).entries[k]! ≤ 18)) := by
-          funext k; by_cases h1' : k ≠ ((policies[g.val]!).get i).distPos.toNat <;> simp
-        rw [hfeq]; exact hpar_le
+      · unfold descParIndices; simp only [Bool.false_eq_true, ↓reduceIte, Bool.and_true, hlen_eq]; exact hpar_le
       · intro k hk
         unfold descPrivIndices at hk
         have hlt : k < (jointShapes[((policies[g.val]!).get i).shapeId]!).length := by
@@ -977,18 +1047,18 @@ lemma reqDescOf_valid {g : Pol} {inst : C9aReqInstr g} {d : ReqDesc}
         simp only [Bool.and_eq_true, decide_eq_true_eq] at he_ok
         exact he_ok.2
   · rw [dite_eq_right_of_eq_false (eq_false h1)] at hd
-    by_cases h2 : 77 ≤ g.val ∧ g.val < 123
+    by_cases h2 : numPolicies ≤ g.val ∧ g.val < numActivePols
     · rw [dite_eq_left_of_eq_true (eq_true h2)] at hd
       dsimp only at hd
-      by_cases hsid2 : (couplings[g.val - 77]!).shapeId < 92
+      by_cases hsid2 : (couplings[g.val - numPolicies]!).shapeId < numJointShapes
       · rw [dite_eq_left_of_eq_true (eq_true hsid2)] at hd
         injection hd with hd_eq; subst hd_eq
-        set c := couplings[g.val - 77]!
-        have hc := List.all_eq_true.mp hpol.2 (g.val - 77) (List.mem_range.mpr (by omega))
+        set c := couplings[g.val - numPolicies]!
+        have hc := List.all_eq_true.mp hpol.2 (g.val - numPolicies) (List.mem_range.mpr (by unfold numPolicies at h2 ⊢; unfold numActivePols at h2; unfold numCouplings; omega))
         simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq, beq_iff_eq] at hc
         rcases hc with ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hsid_lt, hslots⟩, hlen⟩, hposJ⟩, hposK⟩, hJKne⟩, hJ18⟩, hK18⟩, hJw⟩, hKw⟩, hall_i⟩, hpriv_le⟩, hpar_le⟩
         refine ⟨hlen, hposJ, hJ18.2, ?_, fun _ => ⟨hposK, hJKne⟩, fun _ => hK18, fun _ => ?_, fun _ => ?_,
-          ?_, ?_, ?_, ?_, ?_⟩
+          ?_, ?_, ?_, ?_, ?_, ?_⟩
         · simpa [c, List.get_eq_getElem, List.getElem!_eq_getElem?_getD,
             List.getElem?_eq_getElem hposJ] using hJw
         · simpa [c, List.get_eq_getElem, List.getElem!_eq_getElem?_getD,
@@ -1000,19 +1070,33 @@ lemma reqDescOf_valid {g : Pol} {inst : C9aReqInstr g} {d : ReqDesc}
           have hk := List.all_eq_true.mp hall_i k.val (List.mem_range.mpr k.isLt)
           simp only [Bool.and_eq_true, beq_iff_eq] at hk
           simpa [c, List.get_eq_getElem, List.getElem!_eq_getElem?_getD,
-            List.getElem?_eq_getElem k.isLt] using hk.1
+            List.getElem?_eq_getElem k.isLt] using hk.1.1
         · intro k
           have hk := List.all_eq_true.mp hall_i k.val (List.mem_range.mpr k.isLt)
-          simp only [Bool.and_eq_true, decide_eq_true_eq] at hk
+          simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq] at hk
           dsimp only
           split_ifs with hkeq
           · rw [hkeq]; exact hJ18.2
           · exact hk.2
+        · intro k hkmem
+          have hk := List.all_eq_true.mp hall_i k.val (List.mem_range.mpr k.isLt)
+          simp only [Bool.and_eq_true] at hk
+          have hpar_f := (List.mem_filter.mp hkmem).2
+          simp only [Bool.and_eq_true, ↓reduceIte, decide_eq_true_eq] at hpar_f
+          have hmid := hk.1.2
+          have hdisj : (isPubPoolEntry (c.entries[k.val]!) = false ∨ k.val = c.posJ ∨ k.val = c.posK) ∨
+              (1 ≤ (jointShapes[c.shapeId]!)[k.val]! ∧ (jointShapes[c.shapeId]!)[k.val]! ≤ 9) := by
+            simpa [c] using hmid
+          have hok := hdisj.resolve_left (by
+            rintro (h | h | h)
+            · rw [hpar_f.2] at h; cases h
+            · exact hpar_f.1.1 h
+            · exact hpar_f.1.2 h)
+          simpa [c, List.get_eq_getElem, List.getElem!_eq_getElem?_getD, List.getElem?_eq_getElem k.isLt] using hok
         · unfold descPrivIndices; simpa [c, hlen] using hpriv_le
         · unfold descParIndices; dsimp only; simp only [↓reduceIte, hlen]
-          have hfeq : (fun k => decide (k ≠ c.posJ) && decide (k ≠ c.posK) &&
-              decide (1 ≤ c.entries[k]! ∧ c.entries[k]! ≤ 18)) =
-            (fun k => decide (k ≠ c.posJ ∧ k ≠ c.posK ∧ 1 ≤ c.entries[k]! ∧ c.entries[k]! ≤ 18)) := by
+          have hfeq : (fun k => decide (k ≠ c.posJ) && decide (k ≠ c.posK) && isPubPoolEntry (c.entries[k]!)) =
+            (fun k => decide (k ≠ c.posJ ∧ k ≠ c.posK) && isPubPoolEntry (c.entries[k]!)) := by
             funext k; by_cases h1' : k ≠ c.posJ <;> by_cases h2' : k ≠ c.posK <;> simp [h1', h2']
           rw [hfeq]; exact hpar_le
         · intro k hk
@@ -1114,13 +1198,13 @@ lemma embedDescLoc_pieces_disjoint (side : Bool) (slot : Slot) (d : ReqDesc) (hv
     split_ifs with hc
     · refine List.Pairwise.cons ?_ (List.Pairwise.cons (fun _ h => by cases h) .nil)
       intro x hx c
-      simp only [List.mem_singleton] at hx; subst hx
+      simp only [List.mem_singleton] at hx; rw [hx]
       have hsl := hv.hslots hc
       rcases hsl with ⟨hA, hB⟩ | ⟨hA, hB⟩ <;>
-        · have hwA : entryWidth ((jointShapes[d.shapeId.val]!).get ⟨d.posJ, hv.hposJ⟩) ≤ slotWidth d.slotA := by
-            rw [hA]; have := hv.hposJ_w; show _ ≤ _; first | (change _ ≤ 13; omega) | (change _ ≤ 10; omega)
-          have hwB : entryWidth ((jointShapes[d.shapeId.val]!).get ⟨d.posK, (hv.hposK hc).1⟩) ≤ slotWidth d.slotB := by
-            rw [hB]; have := hv.hposK_w hc; show _ ≤ _; first | (change _ ≤ 13; omega) | (change _ ≤ 10; omega)
+        · have hwA : entryWidth ((jointShapes[d.shapeId.val]!).get ⟨d.posJ, hv.hposJ⟩) ≤ slotWidth d.slotA :=
+            le_trans hv.hposJ_w (by rw [hA]; simp [slotWidth])
+          have hwB : entryWidth ((jointShapes[d.shapeId.val]!).get ⟨d.posK, (hv.hposK hc).1⟩) ≤ slotWidth d.slotB :=
+            le_trans (hv.hposK_w hc) (by rw [hB]; simp [slotWidth])
           have hneAB : d.slotA ≠ d.slotB := by intro e; rw [hA, hB] at e; cases e
           simp only [embedReqSlot, hwA, hwB, ↓reduceDIte]
           cases c with
@@ -1136,13 +1220,16 @@ lemma embedDescLoc_pieces_disjoint (side : Bool) (slot : Slot) (d : ReqDesc) (hv
   intro x hx y hy
   unfold embedPrivList at hy
   rw [List.mem_map] at hy
-  rcases hy with ⟨p, _, rfl⟩
+  rcases hy with ⟨p, _, hy_eq⟩
+  rw [← hy_eq]
   unfold locParts at hx
   split_ifs at hx with hc
   · simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
-    rcases hx with rfl | rfl <;> exact hslot_priv _ _ _ _ _ _ _ _ _
-  · simp only [List.mem_singleton] at hx; subst hx
-    exact hslot_priv _ _ _ _ _ _ _ _ _
+    rcases hx with hx_eq | hx_eq
+    · rw [hx_eq]; exact hslot_priv _ _ _ _ _ _ _ _ _
+    · rw [hx_eq]; exact hslot_priv _ _ _ _ _ _ _ _ _
+  · simp only [List.mem_singleton] at hx
+    rw [hx]; exact hslot_priv _ _ _ _ _ _ _ _ _
 
 /-- Embed a `ShapeWord` of `d` into a `JointWord (descParPools d)`. -/
 def embedDescJoint (side : Bool) (slot : Slot) (d : ReqDesc) (hv : ValidReqDesc d)
@@ -1154,31 +1241,17 @@ def embedDescJoint (side : Bool) (slot : Slot) (d : ReqDesc) (hv : ValidReqDesc 
     have hi_mem : i ∈ descParIndices d := List.get_mem _ _
     have hi_lt : i < (jointShapes[d.shapeId.val]!).length := by
       have := List.mem_range.mp (List.mem_filter.mp hi_mem).1; rw [← hv.hlen]; exact this
-    have hi_18 : 1 ≤ d.entries[i]! ∧ d.entries[i]! ≤ 18 := by
+    have hi_pub : isPubPoolEntry (d.entries[i]!) = true := by
       have hf := (List.mem_filter.mp hi_mem).2
-      simp only [Bool.and_eq_true, decide_eq_true_eq] at hf; exact hf.2
+      simp only [Bool.and_eq_true] at hf; exact hf.2
     have hweq : entryWidth ((jointShapes[d.shapeId.val]!).get ⟨i, hi_lt⟩) =
         poolWidth ((descParPools d).get idx) := by
       rw [← hv.hwidths ⟨i, hi_lt⟩, List.get_eq_getElem]
       have hidx_lt : idx.val < (descParIndices d).length := by simpa [descParPools] using idx.isLt
-      have hpool_eq_elem : (descParPools d)[idx.val] =
-          (let v := (d.entries[i]!).toNat - 1; if hv : v < 18 then ⟨v, hv⟩ else ⟨0, by omega⟩) := by
+      have hpool_eq_elem : (descParPools d)[idx.val] = poolOfEntry (d.entries[i]!) := by
         change ((descParIndices d).map _)[idx.val]'(by simp [hidx_lt]) = _
-        rw [List.getElem_map]
-        rfl
-      rw [hpool_eq_elem]
-      have hsub : (d.entries[i]!).toNat - 1 < 18 := by omega
-      dsimp only
-      rw [dite_eq_left_of_eq_true (eq_true hsub)]
-      dsimp only [poolWidth, entryWidth]
-      have h1 : ¬ (d.entries[i]! < 0) := by omega
-      simp only [h1, ↓reduceIte]
-      have htn : (d.entries[i]!.toNat : Int) = d.entries[i]! := Int.toNat_of_nonneg (by omega)
-      split_ifs with h9 h18
-      · omega
-      · have htn9 : ((d.entries[i]! - 9).toNat : Int) = d.entries[i]! - 9 := Int.toNat_of_nonneg (by omega)
-        omega
-      · omega
+        rw [List.getElem_map]; rfl
+      rw [hpool_eq_elem, poolWidth_poolOfEntry hi_pub]
     castWord5 hweq (u ⟨i, hi_lt⟩)
 
 /-- Every index `k : Fin sh.length` belongs to EXACTLY ONE of: local (`posJ` / `posK`), private, or parent! -/
@@ -1196,7 +1269,7 @@ lemma desc_indices_partition (d : ReqDesc) (hv : ValidReqDesc d) :
     rw [List.nodup_append, List.nodup_append]
     refine ⟨⟨hnd_loc, hnd_priv, ?_⟩, hnd_par, ?_⟩
     · intro x hx y hy heq; subst heq
-      have hgt : d.entries[x]! > 18 := of_decide_eq_true (List.mem_filter.mp hy).2
+      have hgt : 19 ≤ d.entries[x]! ∧ d.entries[x]! ≤ 48 := of_decide_eq_true (List.mem_filter.mp hy).2
       unfold locIdx at hx; split_ifs at hx with hc
       · simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
         rcases hx with rfl | rfl
@@ -1215,7 +1288,8 @@ lemma desc_indices_partition (d : ReqDesc) (hv : ValidReqDesc d) :
           · exact hf.1.1 rfl
           · simp only [hc, ↓reduceIte, decide_eq_true_eq] at hf; exact hf.1.2 rfl
         · simp only [List.mem_singleton] at hl; exact hf.1.1 hl
-      · have hgt : d.entries[x]! > 18 := of_decide_eq_true (List.mem_filter.mp hp).2
+      · have hgt : 19 ≤ d.entries[x]! ∧ d.entries[x]! ≤ 48 := of_decide_eq_true (List.mem_filter.mp hp).2
+        have hpub := hf.2; unfold isPubPoolEntry at hpub; rw [decide_eq_true_eq] at hpub
         omega
   apply (List.perm_ext_iff_of_nodup hnodup_all List.nodup_range).mpr
   intro k
@@ -1236,18 +1310,18 @@ lemma desc_indices_partition (d : ReqDesc) (hv : ValidReqDesc d) :
       · left; left; unfold locIdx; simp [hK.1, hK.2]
       · have hent := hv.hentries ⟨k, hk⟩
         simp only [hJ, ↓reduceIte] at hent
-        rcases hent with h18 | h19
+        rcases hent with hpub | h19
         · right; unfold descParIndices
           rw [List.mem_filter, List.mem_range]
           refine ⟨by omega, ?_⟩
           simp only [Bool.and_eq_true, decide_eq_true_eq]
-          refine ⟨⟨hJ, ?_⟩, h18⟩
+          refine ⟨⟨hJ, ?_⟩, hpub⟩
           split_ifs with hc
           · simp only [decide_eq_true_eq]; intro heq; exact hK ⟨hc, heq⟩
           · rfl
         · left; right; unfold descPrivIndices
           rw [List.mem_filter, List.mem_range]
-          exact ⟨by omega, decide_eq_true (by omega)⟩
+          exact ⟨by omega, decide_eq_true h19⟩
 
 lemma jointSpecCount_embedDescJoint (side : Bool) (slot : Slot) (d : ReqDesc) (hv : ValidReqDesc d)
     (u : ShapeWord (jointShapes[d.shapeId.val]!)) :
@@ -1309,15 +1383,13 @@ lemma jointSpecCount_embedDescJoint (side : Bool) (slot : Slot) (d : ReqDesc) (h
       dsimp only [f]
       rw [dite_eq_left_of_eq_true (eq_true hlt)]
       exact congrArg (fun x => specCount (u x)) (Fin.ext (by simp [List.get_eq_getElem]))
-  rw [List.map_append, List.sum_append, hloc_sum, hpriv_sum]
-  change ((if d.isCoupled = true then [d.posJ, d.posK] else [d.posJ]).map f).sum +
-      ((descPrivIndices d).map f).sum +
-      (∑ idx, specCount ((embedDescJoint side slot d hv u).par idx)) = shapeSpecCount u
-  rw [hpar_sum, ← List.sum_append, ← List.map_append, ← List.sum_append, ← List.map_append]
+  dsimp only [embedDescJoint] at hpar_sum
+  rw [List.map_append, List.sum_append, hloc_sum, hpriv_sum, hpar_sum]
+  rw [← List.sum_append, ← List.map_append, ← List.sum_append, ← List.map_append]
   rw [(desc_indices_partition d hv).map f |>.sum_eq]
   unfold shapeSpecCount
   rw [Fin.sum_univ_def]
-  congr 1
+  apply congrArg List.sum
   apply List.ext_getElem
   · simp
   · intro k h1 h2
@@ -1396,25 +1468,25 @@ lemma jointSeparated_embedDescJoint (side : Bool) (slot : Slot) (d : ReqDesc) (h
     subst hi
     exact pwSeparated_castWord5 _ hsep
 
-/-! ### Defining `c9aJointWords`, `c9aJointKind`, `c9aJointParRoles`, and `c9aJointClassWt` -/
+/-! ### Defining `c9aJointWords`, `c9aJointKind`, `c9aJointParRoles` (`Option Role`), and `c9aJointClassWt` -/
 
 /-- Kind (`0 = P` / `P*`, `1 = Q` / `QP`, `2 = QQ`) of a `ShapeWord` under `d`. -/
-def descKindOfRoles (d : ReqDesc) (roles : List Bool) : Fin 3 :=
+def descKindOfRoles (d : ReqDesc) (roles : List (Option Bool)) : Fin 3 :=
   if d.isCoupled then
-    if !(roles[d.posJ]!) then ⟨0, by omega⟩
-    else if !(roles[d.posK]!) then ⟨1, by omega⟩
+    if roles[d.posJ]! != some true then ⟨0, by omega⟩
+    else if roles[d.posK]! != some true then ⟨1, by omega⟩
     else ⟨2, by omega⟩
   else
-    if roles[d.posJ]! then ⟨1, by omega⟩ else ⟨0, by omega⟩
+    if roles[d.posJ]! == some true then ⟨1, by omega⟩ else ⟨0, by omega⟩
 
-/-- Parent roles tuple extracted from `roles : List Bool`. -/
-def descParRolesOfRoles (d : ReqDesc) (roles : List Bool) :
-    Fin (descParPools d).length → Role :=
+/-- Parent roles tuple (`Option Role`, with `none` = `*`-omission) extracted from `roles`. -/
+def descParRolesOfRoles (d : ReqDesc) (roles : List (Option Bool)) :
+    Fin (descParPools d).length → Option Role :=
   fun idx => roles[(descParIndices d).get (idx.cast (by simp [descParPools]))]!
 
 /-- Exact polynomial for `(d, kind, parRoles)` summed over matching role profiles in `allShapeTables`. -/
 def descClassPoly (d : ReqDesc) (c : Fin 3)
-    (parRoles : Fin (descParPools d).length → Role) : Poly :=
+    (parRoles : Fin (descParPools d).length → Option Role) : Poly :=
   let tbl := allShapeTables[d.shapeId.val]!
   tbl.foldr (fun (rs, p) acc =>
     if descKindOfRoles d rs == c &&
@@ -1449,12 +1521,12 @@ noncomputable def c9aJointKind (side : Bool) (slot : Slot) {g : Pol} {inst : C9a
       descKindOfRoles d (shapeRoles hex.choose)
     else ⟨0, by omega⟩
 
-/-- Parent roles classification `c9aJointParRoles`. -/
+/-- Parent roles classification `c9aJointParRoles` (`Option Role`). -/
 noncomputable def c9aJointParRoles (side : Bool) (slot : Slot) {g : Pol} {inst : C9aReqInstr g}
-    (w : JointWord (c9aReqParPools g inst)) : Fin (c9aReqParPools g inst).length → Role :=
+    (w : JointWord (c9aReqParPools g inst)) : Fin (c9aReqParPools g inst).length → Option Role :=
   open scoped Classical in
   match hd : reqDescOf g inst with
-  | none => fun _ => false
+  | none => fun _ => none
   | some d =>
     have hpool_eq : descParPools d = c9aReqParPools g inst := by
       unfold c9aReqParPools; rw [hd]
@@ -1462,11 +1534,11 @@ noncomputable def c9aJointParRoles (side : Bool) (slot : Slot) {g : Pol} {inst :
     if hex : ∃ u ∈ (shape_codes_exist d.shapeId).choose,
         embedDescJoint side slot d (reqDescOf_valid hd) u = w' then
       fun idx => descParRolesOfRoles d (shapeRoles hex.choose) (idx.cast (congrArg List.length hpool_eq.symm))
-    else fun _ => false
+    else fun _ => none
 
 /-- Slot-translation invariant class polynomial & weight `c9aJointClassWt`. -/
 def c9aJointClassPoly (g : Pol) (inst : C9aReqInstr g)
-    (c : Fin 3) (parRoles : Fin (c9aReqParPools g inst).length → Role) : Poly :=
+    (c : Fin 3) (parRoles : Fin (c9aReqParPools g inst).length → Option Role) : Poly :=
   match hd : reqDescOf g inst with
   | none => []
   | some d =>
@@ -1475,10 +1547,10 @@ def c9aJointClassPoly (g : Pol) (inst : C9aReqInstr g)
     descClassPoly d c (fun idx => parRoles (idx.cast (congrArg List.length hpool_eq)))
 
 noncomputable def c9aJointClassWt (t : ℝ) (g : Pol) (inst : C9aReqInstr g)
-    (c : Fin 3) (parRoles : Fin (c9aReqParPools g inst).length → Role) : ℝ :=
+    (c : Fin 3) (parRoles : Fin (c9aReqParPools g inst).length → Option Role) : ℝ :=
   polyEval t (c9aJointClassPoly g inst c parRoles)
 
-/-! ### Dependent-Match Reduction Lemmas for `c9aJointWords`, `c9aJointKind`, `c9aJointParRoles` -/
+/-! ### Dependent-Match Reduction Lemmas -/
 
 lemma c9aJointWords_of_some {side : Bool} {slot : Slot} {g : Pol} {inst : C9aReqInstr g}
     {d : ReqDesc} (hd : reqDescOf g inst = some d) :
@@ -1517,7 +1589,7 @@ lemma c9aJointParRoles_of_some {side : Bool} {slot : Slot} {g : Pol} {inst : C9a
         if hex : ∃ u ∈ (shape_codes_exist d.shapeId).choose,
             embedDescJoint side slot d (reqDescOf_valid hd) u = (hpool_eq.symm ▸ w) then
           fun idx => descParRolesOfRoles d (shapeRoles hex.choose) (idx.cast (congrArg List.length hpool_eq.symm))
-        else fun _ => false) := by
+        else fun _ => none) := by
   open scoped Classical in
   unfold c9aJointParRoles
   split
@@ -1615,18 +1687,22 @@ lemma c9aJointWords_side (side : Bool) (slot : Slot) (g : Pol) (inst : C9aReqIns
       rcases hw with hl | hp
       · split_ifs at hl with hcp
         · simp only [List.mem_cons, List.not_mem_nil, or_false] at hl
-          rcases hl with rfl | rfl <;> exact hreq_side _ _ _ c' hc'
-        · simp only [List.mem_singleton] at hl; subst hl
-          exact hreq_side _ _ _ c' hc'
+          rcases hl with hl_eq | hl_eq
+          · rw [hl_eq] at hc'; exact hreq_side _ _ _ c' hc'
+          · rw [hl_eq] at hc'; exact hreq_side _ _ _ c' hc'
+        · simp only [List.mem_singleton] at hl
+          rw [hl] at hc'; exact hreq_side _ _ _ c' hc'
       · unfold embedPrivList at hp; rw [List.mem_map] at hp
-        rcases hp with ⟨p, _, rfl⟩
+        rcases hp with ⟨p, _, hp_eq⟩
+        rw [← hp_eq] at hc'
         exact hpriv_side _ _ _ _ c' hc'
     exact hstep (c9aReqParPools g inst) hpool_eq
 
 lemma c9aJointWords_parRole (side : Bool) (slot : Slot) (g : Pol) (inst : C9aReqInstr g) :
     ∀ w ∈ c9aJointWords side slot g inst,
-      ∀ idx : Fin (c9aReqParPools g inst).length,
-        c9aHasRole ((c9aReqParPools g inst).get idx) (c9aJointParRoles side slot w idx) (w.par idx) := by
+      ∀ idx : Fin (c9aReqParPools g inst).length, ∀ a : Role,
+        c9aJointParRoles side slot w idx = some a →
+        c9aHasRole ((c9aReqParPools g inst).get idx) a (w.par idx) := by
   open scoped Classical in
   unfold c9aJointWords
   split
@@ -1635,7 +1711,7 @@ lemma c9aJointWords_parRole (side : Bool) (slot : Slot) (g : Pol) (inst : C9aReq
     have hv := reqDescOf_valid hd
     have hpool_eq : descParPools d = c9aReqParPools g inst := by
       unfold c9aReqParPools; rw [hd]
-    intro w hw idx
+    intro w hw idx a ha
     have hstep : ∀ (P : List Pool) (heq : descParPools d = P)
         (w : JointWord P),
         w ∈ (heq ▸ ((shape_codes_exist d.shapeId).choose.image
@@ -1646,9 +1722,8 @@ lemma c9aJointWords_parRole (side : Bool) (slot : Slot) (g : Pol) (inst : C9aReq
             embedDescJoint side slot d hv u = w' ∧
             (∀ u2 ∈ (shape_codes_exist d.shapeId).choose,
               embedDescJoint side slot d hv u2 = w' → u2 = u) ∧
-            c9aHasRole (P.get idx)
-              (descParRolesOfRoles d (shapeRoles u) (idx.cast (congrArg List.length heq.symm)))
-              (w.par idx) := by
+            (descParRolesOfRoles d (shapeRoles u) (idx.cast (congrArg List.length heq.symm)) = some a →
+              c9aHasRole (P.get idx) a (w.par idx)) := by
       intro P heq w hw' idx'
       subst heq
       rw [Finset.mem_image] at hw'
@@ -1659,96 +1734,90 @@ lemma c9aJointWords_parRole (side : Bool) (slot : Slot) (g : Pol) (inst : C9aReq
         exact jointSeparated_ne
           (jointSeparated_embedDescJoint side slot d hv
             ((shape_codes_exist d.shapeId).choose_spec.1 u2 hu2 u hu hne)) heq2
-      · unfold descParRolesOfRoles
+      · intro hr
+        cases a with
+        | false => trivial
+        | true =>
+          unfold descParRolesOfRoles at hr
+          dsimp only [embedDescJoint]
+          set i := (descParIndices d).get (idx'.cast (by simp [descParPools]))
+          have hi_mem : i ∈ descParIndices d := List.get_mem _ _
+          have hi_lt : i < (jointShapes[d.shapeId.val]!).length := by
+            have := List.mem_range.mp (List.mem_filter.mp hi_mem).1; rw [← hv.hlen]; exact this
+          simp only [Fin.cast_refl, id_eq] at hr
+          apply c9aHasRole_true_of_mask
+          rw [wordContactMask_castWord5]
+          exact wordContactMask_of_shapeRoles_some_true u ⟨i, hi_lt⟩ hr
+    obtain ⟨u, hu, hequ, huniq, hrole⟩ := hstep (c9aReqParPools g inst) hpool_eq w hw idx
+    rw [c9aJointParRoles_of_some hd w] at ha
+    have hex : ∃ u ∈ (shape_codes_exist d.shapeId).choose,
+        embedDescJoint side slot d (reqDescOf_valid hd) u = (hpool_eq.symm ▸ w) := ⟨u, hu, hequ⟩
+    rw [dite_eq_left_of_eq_true (eq_true hex)] at ha
+    have hch : hex.choose = u := huniq hex.choose hex.choose_spec.1 hex.choose_spec.2
+    rw [hch] at ha
+    exact hrole ha
+
+lemma c9aJointWords_parNone (side : Bool) (slot : Slot) (g : Pol) (inst : C9aReqInstr g) :
+    ∀ w ∈ c9aJointWords side slot g inst,
+      ∀ idx : Fin (c9aReqParPools g inst).length,
+        c9aJointParRoles side slot w idx = none →
+        w.par idx = emptyPW _ := by
+  open scoped Classical in
+  unfold c9aJointWords
+  split
+  · intro _ h; cases h
+  · rename_i d hd
+    have hv := reqDescOf_valid hd
+    have hpool_eq : descParPools d = c9aReqParPools g inst := by
+      unfold c9aReqParPools; rw [hd]
+    intro w hw idx hnone
+    have hstep : ∀ (P : List Pool) (heq : descParPools d = P)
+        (w : JointWord P),
+        w ∈ (heq ▸ ((shape_codes_exist d.shapeId).choose.image
+          (embedDescJoint side slot d hv)) : Finset (JointWord P)) →
+        ∀ (idx : Fin P.length),
+          let w' := heq.symm ▸ w
+          ∃ u ∈ (shape_codes_exist d.shapeId).choose,
+            embedDescJoint side slot d hv u = w' ∧
+            (∀ u2 ∈ (shape_codes_exist d.shapeId).choose,
+              embedDescJoint side slot d hv u2 = w' → u2 = u) ∧
+            (descParRolesOfRoles d (shapeRoles u) (idx.cast (congrArg List.length heq.symm)) = none →
+              w.par idx = emptyPW _) := by
+      intro P heq w hw' idx'
+      subst heq
+      rw [Finset.mem_image] at hw'
+      rcases hw' with ⟨u, hu, rfl⟩
+      refine ⟨u, hu, rfl, ?_, ?_⟩
+      · intro u2 hu2 heq2
+        by_contra hne
+        exact jointSeparated_ne
+          (jointSeparated_embedDescJoint side slot d hv
+            ((shape_codes_exist d.shapeId).choose_spec.1 u2 hu2 u hu hne)) heq2
+      · intro hr
+        unfold descParRolesOfRoles at hr
         dsimp only [embedDescJoint]
         set i := (descParIndices d).get (idx'.cast (by simp [descParPools]))
         have hi_mem : i ∈ descParIndices d := List.get_mem _ _
         have hi_lt : i < (jointShapes[d.shapeId.val]!).length := by
           have := List.mem_range.mp (List.mem_filter.mp hi_mem).1; rw [← hv.hlen]; exact this
-        have hi_18 : 1 ≤ d.entries[i]! ∧ d.entries[i]! ≤ 18 := by
-          have hf := (List.mem_filter.mp hi_mem).2
-          simp only [Bool.and_eq_true, decide_eq_true_eq] at hf; exact hf.2
-        have hsh_le18 : ¬ ((jointShapes[d.shapeId.val]!).get ⟨i, hi_lt⟩ > 18) := by
-          have h18_ok : ∀ (h : Fin 77), ∀ pi ∈ policies[h.val]!, pi.distPos ≠ -1 →
-              ∀ k : Fin (jointShapes[pi.shapeId]!).length,
-                pi.entries[k.val]! ≤ 18 → (jointShapes[pi.shapeId]!).get k ≤ 18 := by
-            decide +kernel
-          have hc18_ok : ∀ (ci : Fin 46),
-              ∀ k : Fin (jointShapes[(couplings[ci.val]!).shapeId]!).length,
-                (couplings[ci.val]!).entries[k.val]! ≤ 18 →
-                  (jointShapes[(couplings[ci.val]!).shapeId]!).get k ≤ 18 := by
-            decide +kernel
-          unfold reqDescOf at hd
-          by_cases h1 : g.val < 77 ∧ c9aIsSupPol g = false
-          · rw [dite_eq_left_of_eq_true (eq_true h1)] at hd; dsimp only at hd
-            split_ifs at hd with hsid1
-            injection hd with hd_eq; subst hd_eq
-            have hnotSup : ((policies[g.val]!).get (reqInstrEquiv h1 inst)).distPos ≠ -1 := by
-              have hpol := policies_and_couplings_ok
-              unfold checkPoliciesAndCouplings at hpol
-              simp only [Bool.and_eq_true, beq_iff_eq] at hpol
-              have hp := List.all_eq_true.mp hpol.1.2 g.val (List.mem_range.mpr h1.1)
-              simp only [Bool.and_eq_true, beq_iff_eq] at hp
-              have hns : ((policies[g.val]!)[0]!).distPos ≠ -1 := by
-                have hsz : policies.size = 77 := hpol.1.1.1
-                have hsupF := h1.2; unfold c9aIsSupPol at hsupF
-                rw [dite_eq_left_of_eq_true (eq_true (by omega))] at hsupF
-                cases hpl : policies[g.val] with
-                | nil =>
-                  have : (policies[g.val]!).isEmpty = true := by
-                    rw [getElem!_pos _ _ (by omega), hpl]; rfl
-                  simp [this] at hp
-                | cons x xs =>
-                  rw [hpl] at hsupF
-                  have h0 : (policies[g.val]!)[0]! = x := by
-                    rw [getElem!_pos policies g.val (by omega), hpl]; rfl
-                  rw [h0]; intro e; simp [e] at hsupF
-              have hpi := List.all_eq_true.mp hp.2.2 ((policies[g.val]!).get (reqInstrEquiv h1 inst)) (List.get_mem _ _)
-              simp only [hns, ↓reduceIte, Bool.and_eq_true, decide_eq_true_eq] at hpi
-              have hdp0 : 0 ≤ ((policies[g.val]!).get (reqInstrEquiv h1 inst)).distPos := hpi.1
-              omega
-            exact not_lt.mpr (h18_ok ⟨g.val, h1.1⟩ _ (List.get_mem _ _) hnotSup ⟨i, hi_lt⟩ hi_18.2)
-          · rw [dite_eq_right_of_eq_false (eq_false h1)] at hd
-            by_cases h2 : 77 ≤ g.val ∧ g.val < 123
-            · rw [dite_eq_left_of_eq_true (eq_true h2)] at hd; dsimp only at hd
-              by_cases hsid2 : (couplings[g.val - 77]!).shapeId < 92
-              · rw [dite_eq_left_of_eq_true (eq_true hsid2)] at hd
-                injection hd with hd_eq; subst hd_eq
-                exact not_lt.mpr (hc18_ok ⟨g.val - 77, by omega⟩ ⟨i, hi_lt⟩ hi_18.2)
-              · rw [dite_eq_right_of_eq_false (eq_false hsid2)] at hd; cases hd
-            · rw [dite_eq_right_of_eq_false (eq_false h2)] at hd; cases hd
-        have hrole_eq : (shapeRoles u)[i]! =
-            decide (wordContactMask seedEven seedOdd (u ⟨i, hi_lt⟩) = ⟨0, by omega⟩ ∨
-                    wordContactMask seedEven seedOdd (u ⟨i, hi_lt⟩) = ⟨2, by omega⟩) := by
-          unfold shapeRoles
-          rw [List.getElem!_eq_getElem?_getD, List.getElem?_map,
-              List.getElem?_eq_getElem (by simp [hi_lt]), List.getElem_finRange,
-              Option.map_some, Option.getD_some]
-          simp only [Fin.cast_mk, hsh_le18, ↓reduceIte]
-        simp only [Fin.cast_refl, id_eq]
-        change c9aHasRole _ (shapeRoles u)[i]! _
-        rw [hrole_eq]
-        cases hdec : decide (wordContactMask seedEven seedOdd (u ⟨i, hi_lt⟩) = ⟨0, by omega⟩ ∨
-                             wordContactMask seedEven seedOdd (u ⟨i, hi_lt⟩) = ⟨2, by omega⟩) with
-        | false => trivial
-        | true =>
-          apply c9aHasRole_true_of_mask
-          rw [wordContactMask_castWord5]
-          exact of_decide_eq_true hdec
-    obtain ⟨u, hu, hequ, huniq, hrole⟩ := hstep (c9aReqParPools g inst) hpool_eq w hw idx
-    rw [c9aJointParRoles_of_some hd w]
+        have hsh_rng := hv.hpar_shape ⟨i, hi_lt⟩ hi_mem
+        have hn18 : ¬ ((jointShapes[d.shapeId.val]!).get ⟨i, hi_lt⟩ > 18) := by omega
+        have hn0 : ¬ ((jointShapes[d.shapeId.val]!).get ⟨i, hi_lt⟩ < 0) := by omega
+        simp only [Fin.cast_refl, id_eq] at hr
+        have hsc0 := specCount_zero_of_shapeRoles_none u ⟨i, hi_lt⟩ hn18 hn0 hr
+        rw [eq_emptyPW_of_specCount_zero hsc0, castWord5_emptyPW]
+    obtain ⟨u, hu, hequ, huniq, hemp⟩ := hstep (c9aReqParPools g inst) hpool_eq w hw idx
+    rw [c9aJointParRoles_of_some hd w] at hnone
     have hex : ∃ u ∈ (shape_codes_exist d.shapeId).choose,
         embedDescJoint side slot d (reqDescOf_valid hd) u = (hpool_eq.symm ▸ w) := ⟨u, hu, hequ⟩
-    rw [dite_eq_left_of_eq_true (eq_true hex)]
+    rw [dite_eq_left_of_eq_true (eq_true hex)] at hnone
     have hch : hex.choose = u := huniq hex.choose hex.choose_spec.1 hex.choose_spec.2
-    rw [hch]
-    exact hrole
+    rw [hch] at hnone
+    exact hemp hnone
 
-/-- Key helper: every `w ∈ c9aJointWords` is uniquely the image of some `u ∈ W`, with exact
-    `jointSpecCount`, `c9aJointKind`, and `c9aJointParRoles`! -/
 lemma c9aJointClassWt_eq (t : ℝ) (ht : 0 < t) (side : Bool) (slot : Slot)
     (g : Pol) (inst : C9aReqInstr g) (c : Fin 3)
-    (parRoles : Fin (c9aReqParPools g inst).length → Role) :
+    (parRoles : Fin (c9aReqParPools g inst).length → Option Role) :
     c9aJointClassWt t g inst c parRoles =
       (open scoped Classical in
         ∑ w ∈ (c9aJointWords side slot g inst).filter
@@ -1765,10 +1834,9 @@ lemma c9aJointClassWt_eq (t : ℝ) (ht : 0 < t) (side : Bool) (slot : Slot)
     let W := (shape_codes_exist d.shapeId).choose
     have hWsep := (shape_codes_exist d.shapeId).choose_spec.1
     have hWwt := (shape_codes_exist d.shapeId).choose_spec.2 t ht
-    have hnodup_tbl : ((allShapeTables[d.shapeId.val]!).map Prod.fst).Nodup := by
-      have hall : ∀ s : Fin 92, ((allShapeTables[s.val]!).map Prod.fst).Nodup := by decide +kernel
-      exact hall d.shapeId
-    let predRoles (rs : List Bool) : Prop :=
+    have hnodup_tbl : ((allShapeTables[d.shapeId.val]!).map Prod.fst).Nodup :=
+      allShapeTables_nodup d.shapeId
+    let predRoles (rs : List (Option Bool)) : Prop :=
       descKindOfRoles d rs = c ∧
       (∀ idx : Fin (descParPools d).length,
         descParRolesOfRoles d rs idx = parRoles (idx.cast (congrArg List.length hpool_eq)))
@@ -1845,26 +1913,26 @@ lemma c9aJointClassWt_eq (t : ℝ) (ht : 0 < t) (side : Bool) (slot : Slot)
           simpa using h2
       · intro u _; rw [hsc_u]
     rw [hrhs_pull]
-    have hmem_tbl : ∀ u ∈ W, shapeRoles u ∈ (allShapeTables[d.shapeId.val]!).map Prod.fst := by
-      intro u hu
+    have hmem_tbl_aux : ∀ {α : Type} (S : Finset α) (sr : α → List (Option Bool)) (sc : α → ℕ),
+        (∀ roles, (open scoped Classical in ∑ u ∈ S.filter (fun u => sr u = roles), (t⁻¹) ^ sc u) =
+          polyEval t (lookupShapePoly d.shapeId.val roles)) →
+        ∀ u ∈ S, sr u ∈ (allShapeTables[d.shapeId.val]!).map Prod.fst := by
+      intro α S sr sc hSwt u hu
       by_contra hnot
-      have hfind : (allShapeTables[d.shapeId.val]!).find? (fun p => p.1 == shapeRoles u) = none := by
+      have hfind : (allShapeTables[d.shapeId.val]!).find? (fun p => p.1 == sr u) = none := by
         rw [List.find?_eq_none]
         intro p hp hbeq
         exact hnot (List.mem_map.mpr ⟨p, hp, beq_iff_eq.mp hbeq⟩)
-      have hzero := hWwt (shapeRoles u)
+      have hzero := hSwt (sr u)
       unfold lookupShapePoly at hzero
       rw [hfind] at hzero
       simp only [polyEval] at hzero
-      have hpos : 0 < (t⁻¹) ^ shapeSpecCount u := pow_pos (inv_pos.mpr ht) _
-      have hle : (t⁻¹) ^ shapeSpecCount u ≤ ∑ x ∈ W.filter (fun x => shapeRoles x = shapeRoles u),
-          (t⁻¹) ^ shapeSpecCount x :=
-        Finset.single_le_sum (fun x _ => pow_nonneg (inv_nonneg.mpr ht.le) _)
-          (Finset.mem_filter.mpr ⟨hu, rfl⟩)
-      have hzero' : ∑ x ∈ W.filter (fun x => shapeRoles x = shapeRoles u), (t⁻¹) ^ shapeSpecCount x = 0 := by
-        convert hzero; rfl
-      linarith
-    have hfold_eval : ∀ (l : List (List Bool × Poly)),
+      have h0 := (Finset.sum_eq_zero_iff_of_nonneg (fun _ _ => pow_nonneg (inv_nonneg.mpr ht.le) _)).mp hzero
+        u (Finset.mem_filter.mpr ⟨hu, rfl⟩)
+      exact (pow_pos (inv_pos.mpr ht) (sc u)).ne' h0
+    have hmem_tbl : ∀ u ∈ W, shapeRoles u ∈ (allShapeTables[d.shapeId.val]!).map Prod.fst :=
+      hmem_tbl_aux W shapeRoles shapeSpecCount hWwt
+    have hfold_eval : ∀ (l : List (List (Option Bool) × Poly)),
         (l.map Prod.fst).Nodup →
         (∀ p ∈ l, lookupShapePoly d.shapeId.val p.1 = p.2) →
         polyEval t (l.foldr (fun (rs, p) acc =>
@@ -1894,7 +1962,7 @@ lemma c9aJointClassWt_eq (t : ℝ) (ht : 0 < t) (side : Bool) (slot : Slot)
         · simp only [hiff.mpr hpr, ↓reduceIte, polyEval_add, htl, List.map_cons,
             List.toFinset_cons, Finset.filter_insert, hpr]
           rw [Finset.sum_insert (fun hm => hnotmem (Finset.mem_filter.mp hm).1)]
-          congr 1
+          apply congrArg (· + _)
           have hp_eq : lookupShapePoly d.shapeId.val rs = p := hlook (rs, p) List.mem_cons_self
           rw [← hp_eq, ← hWwt rs]
         · have hf : (descKindOfRoles d rs == c &&
@@ -1906,7 +1974,7 @@ lemma c9aJointClassWt_eq (t : ℝ) (ht : 0 < t) (side : Bool) (slot : Slot)
     unfold descClassPoly
     rw [hfold_eval (allShapeTables[d.shapeId.val]!) hnodup_tbl]
     · rw [← Finset.sum_biUnion]
-      · congr 1
+      · apply Finset.sum_congr _ (fun _ _ => rfl)
         ext u
         simp only [Finset.mem_biUnion, Finset.mem_filter, List.mem_toFinset]
         constructor
@@ -1921,7 +1989,7 @@ lemma c9aJointClassWt_eq (t : ℝ) (ht : 0 < t) (side : Bool) (slot : Slot)
     · intro p hp
       unfold lookupShapePoly
       have hfind : (allShapeTables[d.shapeId.val]!).find? (fun q => q.1 == p.1) = some p := by
-        have aux : ∀ (l : List (List Bool × Poly)), (l.map Prod.fst).Nodup → p ∈ l →
+        have aux : ∀ (l : List (List (Option Bool) × Poly)), (l.map Prod.fst).Nodup → p ∈ l →
             l.find? (fun q => q.1 == p.1) = some p := by
           intro l; induction l with
           | nil => intro _ hm; cases hm
@@ -1938,8 +2006,6 @@ lemma c9aJointClassWt_eq (t : ℝ) (ht : 0 < t) (side : Bool) (slot : Slot)
 
 /-! ### Support & Q-Separation Lemmas for `BlocksProof.lean` -/
 
-/-- Support of `(w.loc)` for an ordinary request call (`g < 77`, non-supply, width `≤ slotWidth slot`):
-    confined to `.slot side slot [0 .. w_loc)` and `.reqPriv side slot _ _ _`. -/
 lemma c9aJointWords_ord_support {side : Bool} {slot : Slot} {g : Pol} {inst : C9aReqInstr g}
     {d : ReqDesc} (hd : reqDescOf g inst = some d) (hord : d.isCoupled = false)
     (hw_fit : entryWidth ((jointShapes[d.shapeId.val]!).get ⟨d.posJ, (reqDescOf_valid hd).hposJ⟩) ≤ slotWidth slot)
@@ -2005,8 +2071,6 @@ lemma c9aJointWords_ord_support {side : Bool} {slot : Slot} {g : Pol} {inst : C9
       · simp at hxc
     | _ => simp [embedReqPriv] at hxc
 
-/-- Support of `(w.loc)` for a coupled request call (`77 ≤ g < 123`):
-    confined to `.slot side d.slotA [0 .. wA)`, `.slot side d.slotB [0 .. wB)`, and `.reqPriv side d.slotA`. -/
 lemma c9aJointWords_cpl_support {side : Bool} {slot : Slot} {g : Pol} {inst : C9aReqInstr g}
     {d : ReqDesc} (hd : reqDescOf g inst = some d) (hcpl : d.isCoupled = true)
     {w : JointWord (c9aReqParPools g inst)} (hw : w ∈ c9aJointWords side slot g inst)
@@ -2080,10 +2144,6 @@ lemma c9aJointWords_cpl_support {side : Bool} {slot : Slot} {g : Pol} {inst : C9
       · simp at hxc
     | _ => simp [embedReqPriv] at hxc
 
-/-- **Q-Role Separation for Ordinary & Coupled Requests**:
-    Whenever a request call marks slot `s` as `Q` (`kind = 1` for ordinary; `kind ∈ {1, 2}` at
-    `slotA` or `kind = 2` at `slotB` for coupled), `w.loc` separates from EVERY even-parity word
-    placed at `.slot side s [0 .. w_s)`! -/
 lemma c9aJointWords_Q_sep_even {side : Bool} {slot : Slot} {g : Pol} {inst : C9aReqInstr g}
     {d : ReqDesc} (hd : reqDescOf g inst = some d)
     {w : JointWord (c9aReqParPools g inst)} (hw : w ∈ c9aJointWords side slot g inst)
@@ -2126,63 +2186,67 @@ lemma c9aJointWords_Q_sep_even {side : Bool} {slot : Slot} {g : Pol} {inst : C9a
     rw [dite_eq_left_of_eq_true (eq_true hex), huniq hex.choose hex.choose_spec.1 hex.choose_spec.2]
   rcases hu_ex with ⟨u, _, hloc_eq, hkind_eq⟩
   rw [hloc_eq]
-  -- Helper: extract mask ∈ {0, 2} from `(shapeRoles u)[pos]! = true`!
   have hmask_of_role : ∀ (pos : Fin (jointShapes[d.shapeId.val]!).length),
-      (shapeRoles u)[pos.val]! = true →
+      (shapeRoles u)[pos.val]! = some true →
       wordContactMask seedEven seedOdd (u pos) = ⟨0, by omega⟩ ∨
-      wordContactMask seedEven seedOdd (u pos) = ⟨2, by omega⟩ := by
-    intro pos hr
-    unfold shapeRoles at hr
-    rw [List.getElem!_eq_getElem?_getD, List.getElem?_map,
-        List.getElem?_eq_getElem (by simp [pos.isLt]), List.getElem_finRange,
-        Option.map_some, Option.getD_some] at hr
-    simp only [Fin.cast_mk, Fin.eta] at hr
-    split_ifs at hr with hgt
-    exact of_decide_eq_true hr
-  rcases hQ with ⟨hord, rfl, rfl, hkind1⟩ | ⟨hcpl, rfl, rfl, hkind12⟩ | ⟨hcpl, rfl, rfl, hkind2⟩
-  · -- Ordinary `kind = 1` at `slot`
-    have hrJ : (shapeRoles u)[d.posJ]! = true := by
+      wordContactMask seedEven seedOdd (u pos) = ⟨2, by omega⟩ :=
+    fun pos hr => wordContactMask_of_shapeRoles_some_true u pos hr
+  have hsep_cast : ∀ (s0 : Slot) {w1 w2 : ℕ} (heq : w1 = w2) (h1 : w1 ≤ slotWidth s0)
+      (h2 : w2 ≤ slotWidth s0) (u2 : Word5 w2) (v1 : Fin w1 → Fin 5 → Fin 7),
+      InEvenSet seedEven seedOdd v1 →
+      (wordContactMask seedEven seedOdd u2 = ⟨0, by omega⟩ ∨
+       wordContactMask seedEven seedOdd u2 = ⟨2, by omega⟩) →
+      PWSeparated (embedSlotPrefix side s0 h2 u2) (embedSlotPrefix side s0 h1 (fun p => some (v1 p.1 p.2))) := by
+    intro s0 w1 w2 heq; subst heq; intro h1 h2 u2 v1 hv1 hmask
+    exact pwSeparated_embedSlotPrefix side s0 h1 (wordContactMask_odd_sep seedEven seedOdd hmask hv1)
+  rcases hQ with ⟨hord, rfl, hweq, hkind1⟩ | ⟨hcpl, rfl, hweq, hkind12⟩ | ⟨hcpl, rfl, hweq, hkind2⟩
+  · have hrJ : (shapeRoles u)[d.posJ]! = some true := by
       rw [hkind_eq] at hkind1
       unfold descKindOfRoles at hkind1
       simp only [hord, Bool.false_eq_true, ↓reduceIte] at hkind1
-      split_ifs at hkind1 with h; exact h; cases hkind1
-    have hsep := pwSeparated_embedSlotPrefix side s hfit
-      (wordContactMask_odd_sep seedEven seedOdd (hmask_of_role ⟨d.posJ, hv.hposJ⟩ hrJ) hv_even)
+      split_ifs at hkind1 with h; exact beq_iff_eq.mp h; cases hkind1
+    have hfit2 : entryWidth ((jointShapes[d.shapeId.val]!).get ⟨d.posJ, hv.hposJ⟩) ≤ slotWidth s :=
+      hweq ▸ hfit
+    have hsep := hsep_cast s hweq hfit hfit2 (u ⟨d.posJ, hv.hposJ⟩) v hv_even
+      (hmask_of_role ⟨d.posJ, hv.hposJ⟩ hrJ)
     unfold embedDescLoc
     simp only [hord, Bool.false_eq_true, ↓reduceDIte, List.cons_append, List.nil_append, mergePWList]
     rcases hsep with ⟨c, a, b, ha, hb, hna⟩
     refine ⟨c, a, b, ?_, hb, hna⟩
     simp only [mergePW]
-    unfold embedReqSlot; rw [dite_eq_left_of_eq_true (eq_true hfit), ha]
-  · -- Coupled `kind ∈ {1, 2}` at `d.slotA`
-    have hrJ : (shapeRoles u)[d.posJ]! = true := by
+    unfold embedReqSlot; rw [dite_eq_left_of_eq_true (eq_true hfit2), ha]
+  · have hrJ : (shapeRoles u)[d.posJ]! = some true := by
       rw [hkind_eq] at hkind12
       unfold descKindOfRoles at hkind12
       simp only [hcpl, ↓reduceIte] at hkind12
-      cases hb : (shapeRoles u)[d.posJ]! with
-      | true => rfl
-      | false => simp [hb] at hkind12
-    have hsep := pwSeparated_embedSlotPrefix side d.slotA hfit
-      (wordContactMask_odd_sep seedEven seedOdd (hmask_of_role ⟨d.posJ, hv.hposJ⟩ hrJ) hv_even)
+      rw [List.getElem!_eq_getElem?_getD]
+      by_cases hb : (shapeRoles u)[d.posJ]?.getD default = some true
+      · exact hb
+      · simp [hb] at hkind12
+    have hfit2 : entryWidth ((jointShapes[d.shapeId.val]!).get ⟨d.posJ, hv.hposJ⟩) ≤ slotWidth d.slotA :=
+      hweq ▸ hfit
+    have hsep := hsep_cast d.slotA hweq hfit hfit2 (u ⟨d.posJ, hv.hposJ⟩) v hv_even
+      (hmask_of_role ⟨d.posJ, hv.hposJ⟩ hrJ)
     unfold embedDescLoc
     simp only [hcpl, ↓reduceDIte, List.cons_append, List.nil_append, mergePWList]
     rcases hsep with ⟨c, a, b, ha, hb, hna⟩
     refine ⟨c, a, b, ?_, hb, hna⟩
     simp only [mergePW]
-    unfold embedReqSlot; rw [dite_eq_left_of_eq_true (eq_true hfit), ha]
-  · -- Coupled `kind = 2` at `d.slotB`
-    have hrK : (shapeRoles u)[d.posK]! = true := by
+    unfold embedReqSlot; rw [dite_eq_left_of_eq_true (eq_true hfit2), ha]
+  · have hrK : (shapeRoles u)[d.posK]! = some true := by
       rw [hkind_eq] at hkind2
       unfold descKindOfRoles at hkind2
       simp only [hcpl, ↓reduceIte] at hkind2
-      cases h1 : (shapeRoles u)[d.posJ]! with
-      | false => simp [h1] at hkind2
-      | true =>
-        cases h2 : (shapeRoles u)[d.posK]! with
-        | true => rfl
-        | false => simp [h1, h2] at hkind2
-    have hsep := pwSeparated_embedSlotPrefix side d.slotB hfit
-      (wordContactMask_odd_sep seedEven seedOdd (hmask_of_role ⟨d.posK, (hv.hposK hcpl).1⟩ hrK) hv_even)
+      rw [List.getElem!_eq_getElem?_getD]
+      by_cases h1 : (shapeRoles u)[d.posJ]?.getD default = some true
+      · by_cases h2 : (shapeRoles u)[d.posK]?.getD default = some true
+        · exact h2
+        · simp [h1, h2] at hkind2
+      · simp [h1] at hkind2
+    have hfit2 : entryWidth ((jointShapes[d.shapeId.val]!).get ⟨d.posK, (hv.hposK hcpl).1⟩) ≤ slotWidth d.slotB :=
+      hweq ▸ hfit
+    have hsep := hsep_cast d.slotB hweq hfit hfit2 (u ⟨d.posK, (hv.hposK hcpl).1⟩) v hv_even
+      (hmask_of_role ⟨d.posK, (hv.hposK hcpl).1⟩ hrK)
     have hdj := embedDescLoc_pieces_disjoint side slot d hv u
     unfold embedDescLoc
     simp only [hcpl, ↓reduceDIte, List.cons_append, List.nil_append]
@@ -2196,7 +2260,153 @@ lemma c9aJointWords_Q_sep_even {side : Bool} {slot : Slot} {g : Pol} {inst : C9a
           embedPrivList side d.slotA d hv u).Pairwise SupportDisjoint := by
       simpa [hcpl] using hdj
     have ha' : embedReqSlot side d.slotB (hv.hposK_w hcpl) (u ⟨d.posK, (hv.hposK hcpl).1⟩) c = some a := by
-      unfold embedReqSlot; rw [dite_eq_left_of_eq_true (eq_true hfit)]; exact ha
+      unfold embedReqSlot; rw [dite_eq_left_of_eq_true (eq_true hfit2)]; exact ha
     exact ⟨c, a, b, mergePWList_eq_of_mem hdj' hm2 ha', hb, hna⟩
+
+/-! ## 5. 24 Correlated Switching Mode Classes (`C9aModeClass := Fin 24`) -/
+
+abbrev C9aModeClass := Fin numModeClasses
+
+def c9aModeSlot (c : C9aModeClass) : Slot :=
+  let s := (modeClasses[c.val]!).partnerSlot
+  if hs : s < 3 then ⟨s, hs⟩ else ⟨0, by omega⟩
+
+def c9aModePartner (c : C9aModeClass) : Pol :=
+  let h := (modeClasses[c.val]!).partnerPol
+  if hh : h < 192 then ⟨h, hh⟩ else ⟨0, by omega⟩
+
+def c9aModeWidth (c : C9aModeClass) : ℕ :=
+  (modeClasses[c.val]!).modeWidth
+
+def modeProbNum (c : C9aModeClass) (k l : Pool) : ℕ :=
+  (modeClasses[c.val]!).pairs.foldl (fun acc (pk, pl, n) =>
+    if pk == k.val && pl == l.val then acc + n else acc) 0
+
+noncomputable def c9aModeProb (c : C9aModeClass) (k l : Pool) : ℝ :=
+  (modeProbNum c k l : ℝ) / (c9aPROB : ℝ)
+
+private def modeRowSumNum (c : C9aModeClass) (k : Pool) : ℕ :=
+  (modeClasses[c.val]!).pairs.foldl (fun acc (pk, _, n) =>
+    if pk == k.val then acc + n else acc) 0
+
+private theorem modeClasses_ok :
+    (modeClasses.size == numModeClasses) &&
+    (List.finRange numModeClasses).all (fun c =>
+      let mc := modeClasses[c.val]!
+      decide (mc.partnerSlot < 3) && decide (mc.partnerPol < numPolicies) &&
+      c9aIsSupPol (c9aModePartner c) &&
+      decide (1 ≤ mc.modeWidth ∧ mc.modeWidth ≤ 9) &&
+      mc.pairs.all (fun (pk, pl, _) =>
+        decide (pk < 36) && decide (pl < 36) &&
+        (pk % 9 + 1 == c9aSupPolWidth (c9aModePartner c)) &&
+        (pl % 9 + 1 == mc.modeWidth)) &&
+      (List.finRange 36).all (fun k =>
+        decide (modeRowSumNum c k ≤ supProbNum (c9aModePartner c) k))) = true := by
+  decide +kernel
+
+lemma c9aModePartner_isSup (c : C9aModeClass) : c9aIsSupPol (c9aModePartner c) = true := by
+  have hm := modeClasses_ok
+  simp only [Bool.and_eq_true] at hm
+  have hc := List.all_eq_true.mp hm.2 c (List.mem_finRange c)
+  simp only [Bool.and_eq_true] at hc
+  exact hc.1.1.1.2
+
+lemma c9aModeProb_nonneg (c : C9aModeClass) (k l : Pool) : 0 ≤ c9aModeProb c k l := by
+  unfold c9aModeProb; positivity
+
+lemma c9aModeProb_support (c : C9aModeClass) (k l : Pool) (hpos : 0 < c9aModeProb c k l) :
+    poolWidth k = c9aSupPolWidth (c9aModePartner c) ∧ poolWidth l = c9aModeWidth c := by
+  unfold c9aModeProb at hpos
+  have hnum : 0 < modeProbNum c k l := by
+    by_contra h0; have hz : modeProbNum c k l = 0 := by omega
+    rw [hz] at hpos; simp at hpos
+  have hm := modeClasses_ok
+  simp only [Bool.and_eq_true] at hm
+  have hc := List.all_eq_true.mp hm.2 c (List.mem_finRange c)
+  simp only [Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq, beq_iff_eq] at hc
+  have hpair_ex : ∀ (ps : List (ℕ × ℕ × ℕ)) (acc : ℕ),
+      acc < ps.foldl (fun a (pk, pl, n) => if pk == k.val && pl == l.val then a + n else a) acc →
+      ∃ n, (k.val, l.val, n) ∈ ps := by
+    intro ps
+    induction ps with
+    | nil => intro acc h; simp at h
+    | cons x xs ih =>
+      intro acc h
+      rcases x with ⟨pk, pl, n⟩
+      simp only [List.foldl_cons] at h
+      by_cases heq : pk == k.val && pl == l.val
+      · simp only [Bool.and_eq_true, beq_iff_eq] at heq
+        rcases heq with ⟨rfl, rfl⟩
+        exact ⟨n, List.mem_cons_self⟩
+      · simp only [heq, Bool.false_eq_true, ↓reduceIte] at h
+        rcases ih acc h with ⟨n', hn'⟩
+        exact ⟨n', List.mem_cons_of_mem _ hn'⟩
+  rcases hpair_ex _ 0 hnum with ⟨n, hn⟩
+  have hp := hc.1.2 (k.val, l.val, n) hn
+  exact ⟨hp.1.2, hp.2⟩
+
+private lemma modePairs_sum_eq (k : Pool) (ps : List (ℕ × ℕ × ℕ)) (hps : ∀ p ∈ ps, p.2.1 < 36) :
+    (∑ l : Pool, ps.foldl (fun acc (pk, pl, n) => if pk == k.val && pl == l.val then acc + n else acc) 0) =
+    ps.foldl (fun acc (pk, _, n) => if pk == k.val then acc + n else acc) 0 := by
+  have hlhs : ∀ l : Pool,
+      ps.foldl (fun acc (pk, pl, n) => if pk == k.val && pl == l.val then acc + n else acc) 0 =
+      (ps.map fun x => if x.1 == k.val && x.2.1 == l.val then x.2.2 else 0).sum := by
+    intro l
+    have hstep : ∀ (qs : List (ℕ × ℕ × ℕ)) (a : ℕ),
+        qs.foldl (fun acc (pk, pl, n) => if pk == k.val && pl == l.val then acc + n else acc) a =
+        a + (qs.map fun x => if x.1 == k.val && x.2.1 == l.val then x.2.2 else 0).sum := by
+      intro qs; induction qs with
+      | nil => intro a; simp
+      | cons q qs ih =>
+        intro a; rcases q with ⟨pk, pl, n⟩
+        simp only [List.foldl_cons, List.map_cons, List.sum_cons]
+        split_ifs <;> rw [ih] <;> omega
+    simpa using hstep ps 0
+  have hrhs :
+      ps.foldl (fun acc (pk, _, n) => if pk == k.val then acc + n else acc) 0 =
+      (ps.map fun x => if x.1 == k.val then x.2.2 else 0).sum := by
+    have hstep : ∀ (qs : List (ℕ × ℕ × ℕ)) (a : ℕ),
+        qs.foldl (fun acc (pk, _, n) => if pk == k.val then acc + n else acc) a =
+        a + (qs.map fun x => if x.1 == k.val then x.2.2 else 0).sum := by
+      intro qs; induction qs with
+      | nil => intro a; simp
+      | cons q qs ih =>
+        intro a; rcases q with ⟨pk, pl, n⟩
+        simp only [List.foldl_cons, List.map_cons, List.sum_cons]
+        split_ifs <;> rw [ih] <;> omega
+    simpa using hstep ps 0
+  simp_rw [hlhs]; rw [hrhs]
+  clear hlhs hrhs
+  induction ps with
+  | nil => simp
+  | cons q qs ih =>
+    rcases q with ⟨pk, pl, n⟩
+    simp only [List.map_cons, List.sum_cons, Finset.sum_add_distrib]
+    rw [ih (fun p hp => hps p (List.mem_cons_of_mem _ hp)), Nat.add_right_cancel_iff]
+    have hpl : pl < 36 := hps (pk, pl, n) List.mem_cons_self
+    by_cases hpk : (pk == k.val) = true
+    · simp only [hpk, Bool.true_and, ↓reduceIte]
+      rw [Finset.sum_eq_single (⟨pl, hpl⟩ : Pool)]
+      · simp
+      · intro l _ hne
+        have hne' : (pl == l.val) = false := beq_false_of_ne fun e => hne (Fin.ext e.symm)
+        simp only [hne', Bool.false_eq_true, ↓reduceIte]
+      · intro hni; exact absurd (Finset.mem_univ _) hni
+    · simp only [Bool.eq_false_iff.mpr hpk, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
+        Finset.sum_const_zero]
+
+lemma c9aModeProb_le (c : C9aModeClass) (k : Pool) :
+    ∑ l : Pool, c9aModeProb c k l ≤ c9aSupProb (c9aModePartner c) k := by
+  have hm := modeClasses_ok
+  simp only [Bool.and_eq_true] at hm
+  have hc := List.all_eq_true.mp hm.2 c (List.mem_finRange c)
+  simp only [Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at hc
+  have hle_nat : modeRowSumNum c k ≤ supProbNum (c9aModePartner c) k := hc.2 k (List.mem_finRange k)
+  have hsum_eq : (∑ l : Pool, modeProbNum c k l) = modeRowSumNum c k := by
+    unfold modeProbNum modeRowSumNum
+    exact modePairs_sum_eq k (modeClasses[c.val]!).pairs fun p hp => (hc.1.2 p hp).1.1.2
+  unfold c9aModeProb c9aSupProb
+  rw [← Finset.sum_div, ← Nat.cast_sum, hsum_eq]
+  exact div_le_div_of_nonneg_right (Nat.cast_le.mpr hle_nat) c9aPROB_pos.le
 
 end C9aShannon.JointEmbed

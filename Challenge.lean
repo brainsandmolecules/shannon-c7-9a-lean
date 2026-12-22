@@ -4,7 +4,7 @@ public import Mathlib.Analysis.SpecialFunctions.Pow.Real
 public import Mathlib.Data.Finset.Card
 
 /-!
-# Challenge: Lower Bound `Θ(C_7) > 3.25885212667413311` on the Shannon Capacity of the 7-Cycle
+# Challenge: Lower Bound `Θ(C_7) > 3.258852557788651` on the Shannon Capacity of the 7-Cycle
 
 Definitions for `teorth/optimizationproblems` constant `9a` (`C_9 = Θ(C_7)`):
 - Two vertices `a, b : Fin 7` are confusable (`adjC7 a b`) if they are equal or adjacent
@@ -14,7 +14,7 @@ Definitions for `teorth/optimizationproblems` constant `9a` (`C_9 = Θ(C_7)`):
 - `IsIndepSet n S` asserts that `S : Finset (Fin n → Fin 7)` contains no strongly adjacent pair.
 - `maxIndepSet n` is the independence number `α(C_7^{\boxtimes n})`.
 - `shannonCapacityC7` is the Shannon capacity `Θ(C_7) = sup_{n ≥ 1} α(C_7^{\boxtimes n})^(1/n)`.
-- `recordBound := 325885212667413311 / 10^17 = 3.25885212667413311`.
+- `recordBound := 3258852557788651 / 10^15 = 3.258852557788651`.
 -/
 
 @[expose] public section
@@ -41,19 +41,19 @@ noncomputable def maxIndepSet (n : ℕ) : ℕ :=
 noncomputable def shannonCapacityC7 : ℝ :=
   ⨆ n : ℕ+, (maxIndepSet n.val : ℝ) ^ ((n.val : ℝ)⁻¹)
 
-/-- Certified rational lower bound `325885212667413311 / 10^17`. -/
+/-- Certified rational lower bound `3258852557788651 / 10^15`. -/
 noncomputable def recordBound : ℝ :=
-  (325885212667413311 : ℝ) / (10 ^ 17 : ℝ)
+  (3258852557788651 : ℝ) / (10 ^ 15 : ℝ)
 
-/-- Main theorem for `teorth/optimizationproblems` constant `9a` (`[Kamieth2026-9a]`):
+/-- Main theorem for `teorth/optimizationproblems` constant `9a` (`[Kamieth2026-9a-v2]`):
 there exists a positive dimension `n` and an independent set `S` in `C_7^{\boxtimes n}`
-satisfying `(325885212667413311 / 10^17)^n < |S|`, and consequently
-`3.25885212667413311 < Θ(C_7)`. -/
+satisfying `(3258852557788651 / 10^15)^n < |S|`, and consequently
+`3.258852557788651 < Θ(C_7)`. -/
 theorem c9a_shannon_lower_bound :
     (∃ n : ℕ, 0 < n ∧
       ∃ S : Finset (Fin n → Fin 7),
         IsIndepSet n S ∧
-        (325885212667413311 : ℕ) ^ n < S.card * (10 : ℕ) ^ (17 * n)) ∧
+        (3258852557788651 : ℕ) ^ n < S.card * (10 : ℕ) ^ (15 * n)) ∧
     recordBound < shannonCapacityC7 := by
   sorry
 

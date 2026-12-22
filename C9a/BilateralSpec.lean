@@ -17,8 +17,8 @@ row tables with fixed/request/supply comparison witnesses, and the exact integer
 + gain-floor contract (`BilateralSystem`) from `matching_geometry.tex`–`matching_coupled.tex`.
 -/
 
-/-- 18 pools of supply places: pools `0..8` and `9..17` have widths `1..9` (in 5-letter groups). -/
-abbrev Pool := Fin 18
+/-- 36 pools of supply places (`1..18` and `101..118`) having widths `1..9` (in 5-letter groups). -/
+abbrev Pool := Fin 36
 
 /-- Width of pool `k` in 5-letter groups (`1 ≤ poolWidth k ≤ 9`). -/
 def poolWidth (k : Pool) : ℕ := k.val % 9 + 1
@@ -34,6 +34,26 @@ abbrev Typ := Pool × Role
 
 /-- Policy index (`≤ 192` policies, covering ordinary supply/request and coupled group policies). -/
 abbrev Pol := Fin 192
+
+/-- Supply source in a left row: either an ordinary supply policy `Pol` or a switched mode class `M`. -/
+abbrev SupSrc (M : Type) := Pol ⊕ M
+
+/-- Correlated free-prefix switching condition on a left row (`always`, `off c`, or `on c`). -/
+inductive ModeCond (M : Type) where
+  | always : ModeCond M
+  | off (c : M) : ModeCond M
+  | on (c : M) : ModeCond M
+  deriving DecidableEq
+
+/-- Two mode conditions can co-occur in the same schedule unless one is `off c` and the other `on c`. -/
+def modeCompatible {M : Type} (mc₁ mc₂ : ModeCond M) : Prop :=
+  ¬ ∃ c : M, (mc₁ = .off c ∧ mc₂ = .on c) ∨ (mc₁ = .on c ∧ mc₂ = .off c)
+
+lemma modeCompatible_symm {M : Type} {mc₁ mc₂ : ModeCond M}
+    (h : modeCompatible mc₁ mc₂) : modeCompatible mc₂ mc₁ := by
+  rintro ⟨c, h1 | h2⟩
+  · exact h ⟨c, Or.inr h1.symm⟩
+  · exact h ⟨c, Or.inl h2.symm⟩
 
 /-- Physical slot index within a 30-group (150-letter) block (`widths 7, 13, 10`). -/
 abbrev Slot := Fin 3
@@ -295,6 +315,16 @@ def emptyPW (ι : Type*) : PartialWord ι := fun _ => none
 lemma specCount_emptyPW {ι : Type*} [Fintype ι] : specCount (emptyPW ι) = 0 := by
   simp [specCount, emptyPW]
 
+lemma not_pwSeparated_emptyPW_left {ι : Type*} (v : PartialWord ι) :
+    ¬ PWSeparated (emptyPW ι) v := by
+  rintro ⟨i, a, _, ha, _, _⟩
+  cases ha
+
+lemma not_pwSeparated_emptyPW_right {ι : Type*} (u : PartialWord ι) :
+    ¬ PWSeparated u (emptyPW ι) := by
+  rintro ⟨i, _, b, _, hb, _⟩
+  cases hb
+
 /-- Fold `mergePW` over a list of partial words. -/
 def mergePWList {ι : Type*} : List (PartialWord ι) → PartialWord ι
   | [] => emptyPW ι
@@ -384,12 +414,12 @@ def sigToList : Sig18 → List Typ
 def sigMult (σ : Sig18) (s : Typ) : ℕ :=
   (sigToList σ).count s
 
-/-- Whether a left row's supply policy-role list `S` matches signature `σ` in length and roles. -/
-def sigCompat (σ : Sig18) (S : List (Pol × Role)) : Prop :=
+/-- Whether a left row's supply source-role list `S` matches signature `σ` in length and roles. -/
+def sigCompat {M : Type} (σ : Sig18) (S : List (SupSrc M × Role)) : Prop :=
   (sigToList σ).map Prod.snd = S.map Prod.snd
 
-/-- A supply mark tag inside a left row: `(slot, policy, role)`. -/
-abbrev SupTag := Slot × Pol × Role
+/-- A supply mark tag inside a left row: `(slot, supSrc, role)`. -/
+abbrev SupTag (M : Type) := Slot × SupSrc M × Role
 
 /-- A unified request call inside a left or right row:
     `(primarySlot, policy, kind)` where `kind ∈ {0, 1}` for ordinary `P/Q`
@@ -397,13 +427,13 @@ abbrev SupTag := Slot × Pol × Role
 abbrev ReqCall := Slot × Pol × Fin 3
 
 /-- Helper to extract the `n`-th element of a list (if in bounds). -/
-def supTagAt (tags : List SupTag) (idx : ℕ) : Option SupTag :=
+def supTagAt {M : Type} (tags : List (SupTag M)) (idx : ℕ) : Option (SupTag M) :=
   tags[idx]?
 
 /-- Two left rows have a **supply witness** if at some index `idx` their preceding supply tags
-    all agree, and at `idx` their slot & policy agree while their roles are opposite. -/
-def HasSupplyWitness (tags₁ tags₂ : List SupTag) : Prop :=
-  ∃ idx : ℕ, ∃ s : Slot, ∃ g : Pol, ∃ a₁ a₂ : Role,
+    all agree, and at `idx` their slot & supply source agree while their roles are opposite. -/
+def HasSupplyWitness {M : Type} (tags₁ tags₂ : List (SupTag M)) : Prop :=
+  ∃ idx : ℕ, ∃ s : Slot, ∃ g : SupSrc M, ∃ a₁ a₂ : Role,
     (∀ k < idx, supTagAt tags₁ k = supTagAt tags₂ k) ∧
     supTagAt tags₁ idx = some (s, g, a₁) ∧
     supTagAt tags₂ idx = some (s, g, a₂) ∧
@@ -415,10 +445,10 @@ def HasRequestWitness (reqs₁ reqs₂ : List ReqCall) : Prop :=
   ∃ s : Slot, ∃ g : Pol, ∃ c₁ c₂ : Fin 3,
     (s, g, c₁) ∈ reqs₁ ∧ (s, g, c₂) ∈ reqs₂ ∧ c₁ ≠ c₂
 
-/-- Key structural consequence of a supply witness: the FIRST supply `(slot, policy)` (or absence)
-    always agrees! And if the first supply role ALSO agrees, the SECOND supply `(slot, policy)`
+/-- Key structural consequence of a supply witness: the FIRST supply `(slot, supSrc)` (or absence)
+    always agrees! And if the first supply role ALSO agrees, the SECOND supply `(slot, supSrc)`
     (or absence) agrees too! -/
-lemma first_sup_agree_of_witness {tags₁ tags₂ : List SupTag}
+lemma first_sup_agree_of_witness {M : Type} {tags₁ tags₂ : List (SupTag M)}
     (h : HasSupplyWitness tags₁ tags₂) :
     (tags₁[0]?.map fun t => (t.1, t.2.1)) = (tags₂[0]?.map fun t => (t.1, t.2.1)) := by
   rcases h with ⟨idx, s, g, a₁, a₂, hpre, h1, h2, _⟩
@@ -431,7 +461,7 @@ lemma first_sup_agree_of_witness {tags₁ tags₂ : List SupTag}
     simp [supTagAt] at h0
     rw [h0]
 
-lemma second_sup_agree_of_witness {tags₁ tags₂ : List SupTag}
+lemma second_sup_agree_of_witness {M : Type} {tags₁ tags₂ : List (SupTag M)}
     (h : HasSupplyWitness tags₁ tags₂)
     (hfirst : tags₁[0]? = tags₂[0]?) :
     (tags₁[1]?.map fun t => (t.1, t.2.1)) = (tags₂[1]?.map fun t => (t.1, t.2.1)) := by
@@ -441,7 +471,7 @@ lemma second_sup_agree_of_witness {tags₁ tags₂ : List SupTag}
     simp [supTagAt] at h1 h2
     rw [h1, h2] at hfirst
     injection hfirst with heq
-    have := congrArg (fun t : SupTag => t.2.2) heq
+    have := congrArg (fun t : SupTag M => t.2.2) heq
     exact absurd this hne
   | succ k =>
     cases k with
@@ -453,7 +483,7 @@ lemma second_sup_agree_of_witness {tags₁ tags₂ : List SupTag}
       simp [supTagAt] at h1'
       rw [h1']
 
-lemma not_supplyWitness_of_eq_prefix {tags₁ tags₂ : List SupTag}
+lemma not_supplyWitness_of_eq_prefix {M : Type} {tags₁ tags₂ : List (SupTag M)}
     (hlen₁ : tags₁.length ≤ 2) (_hlen₂ : tags₂.length ≤ 2)
     (h0 : tags₁[0]? = tags₂[0]?) (h1 : tags₁[1]? = tags₂[1]?) :
     ¬ HasSupplyWitness tags₁ tags₂ := by
@@ -463,12 +493,12 @@ lemma not_supplyWitness_of_eq_prefix {tags₁ tags₂ : List SupTag}
     simp [supTagAt] at ht1 ht2
     rw [ht1, ht2] at h0
     injection h0 with heq
-    exact hne (congrArg (fun t : SupTag => t.2.2) heq)
+    exact hne (congrArg (fun t : SupTag M => t.2.2) heq)
   | 1 =>
     simp [supTagAt] at ht1 ht2
     rw [ht1, ht2] at h1
     injection h1 with heq
-    exact hne (congrArg (fun t : SupTag => t.2.2) heq)
+    exact hne (congrArg (fun t : SupTag M => t.2.2) heq)
   | k + 2 =>
     simp [supTagAt] at ht1
     have hlt : k + 2 < tags₁.length := by
@@ -499,6 +529,22 @@ structure BilateralSystem where
   supProb_support : ∀ g k, 0 < supProb g k → poolWidth k = supPolWidth g
   supProb_sum : ∀ g, isSupPol g = true → ∑ k : Pool, supProb g k = 1
 
+  /-- Correlated free-prefix switching classes (`modes`): each class `c` is partnered with a
+      supply offer `(modeSlot c, modePartner c)` and draws an optional second pool `l` of width
+      `modeWidth c` conditioned on the partner's drawn pool `k`. -/
+  ModeClass : Type
+  modeClassFintype : Fintype ModeClass
+  modeClassDecEq : DecidableEq ModeClass
+  modeSlot : ModeClass → Slot
+  modePartner : ModeClass → Pol
+  modePartner_isSup : ∀ c, isSupPol (modePartner c) = true
+  modeWidth : ModeClass → ℕ
+  modeProb : ModeClass → Pool → Pool → ℝ
+  modeProb_nonneg : ∀ c k l, 0 ≤ modeProb c k l
+  modeProb_support : ∀ c k l, 0 < modeProb c k l →
+    poolWidth k = supPolWidth (modePartner c) ∧ poolWidth l = modeWidth c
+  modeProb_le : ∀ c k, ∑ l : Pool, modeProb c k l ≤ supProb (modePartner c) k
+
   /-- Request instructions and their rational probabilities (`∑ inst, reqProb g inst = 1`). -/
   ReqInstr : Pol → Type
   reqInstrFintype : ∀ g, Fintype (ReqInstr g)
@@ -509,24 +555,30 @@ structure BilateralSystem where
   reqParPools : ∀ g, ReqInstr g → List Pool
   reqParPools_len : ∀ g inst, (reqParPools g inst).length ≤ 3
 
-  /-- Joint partial code `jointWords side slot g inst`, classified by `(kind, parRoles)`,
+  /-- Joint partial code `jointWords side slot g inst`, classified by `(kind, parRoles)`
+      where `parRoles idx = none` denotes a `*`-omitted parent entry (`par idx = emptyPW _`),
       whose class weight depends only on `(g, inst, kind, parRoles)` (slot-translation invariant). -/
   jointWords : ∀ (_side : Bool) (_slot : Slot) (g : Pol) (inst : ReqInstr g),
     Finset (JointWord (reqParPools g inst))
   jointKind : ∀ (_side : Bool) (_slot : Slot) {g : Pol} {inst : ReqInstr g},
     JointWord (reqParPools g inst) → Fin 3
   jointParRoles : ∀ (_side : Bool) (_slot : Slot) {g : Pol} {inst : ReqInstr g},
-    JointWord (reqParPools g inst) → (Fin (reqParPools g inst).length → Role)
+    JointWord (reqParPools g inst) → (Fin (reqParPools g inst).length → Option Role)
   jointWords_sep : ∀ side slot g inst,
     ∀ u ∈ jointWords side slot g inst, ∀ v ∈ jointWords side slot g inst,
       u ≠ v → JointSeparated u v
   jointWords_parRole : ∀ side slot g inst, ∀ w ∈ jointWords side slot g inst,
+    ∀ idx : Fin (reqParPools g inst).length, ∀ a : Role,
+      jointParRoles side slot w idx = some a →
+      HasRole ((reqParPools g inst).get idx) a (w.par idx)
+  jointWords_parNone : ∀ side slot g inst, ∀ w ∈ jointWords side slot g inst,
     ∀ idx : Fin (reqParPools g inst).length,
-      HasRole ((reqParPools g inst).get idx) (jointParRoles side slot w idx) (w.par idx)
+      jointParRoles side slot w idx = none →
+      w.par idx = emptyPW _
   jointWords_side : ∀ side slot g inst, ∀ w ∈ jointWords side slot g inst,
     ∀ c : CopyCoord, (w.loc c).isSome → c.side = side
   jointClassWt : ∀ (g : Pol) (inst : ReqInstr g),
-    Fin 3 → (Fin (reqParPools g inst).length → Role) → ℝ
+    Fin 3 → (Fin (reqParPools g inst).length → Option Role) → ℝ
   jointClassWt_eq : ∀ side slot g inst c parRoles,
     jointClassWt g inst c parRoles =
       ∑ w ∈ (jointWords side slot g inst).filter
@@ -537,11 +589,21 @@ structure BilateralSystem where
   LeftRow : Fin 5 → Type
   leftRowFintype : ∀ i, Fintype (LeftRow i)
   leftRowDecEq : ∀ i, DecidableEq (LeftRow i)
-  leftSupMarks : ∀ {i}, LeftRow i → List SupTag
+  leftModeCond : ∀ {i}, LeftRow i → ModeCond ModeClass
+  leftSupMarks : ∀ {i}, LeftRow i → List (SupTag ModeClass)
   leftSupMarks_len : ∀ {i} (r : LeftRow i), (leftSupMarks r).length ≤ 2
   leftSupMarks_nodup_slot : ∀ {i} (r : LeftRow i), ((leftSupMarks r).map Prod.fst).Nodup
   leftSupMarks_pol : ∀ {i} (r : LeftRow i), ∀ tag ∈ leftSupMarks r,
-    isSupPol tag.2.1 = true ∧ supPolWidth tag.2.1 ≤ slotWidth tag.1
+    (match tag.2.1 with
+     | .inl g => isSupPol g = true ∧ supPolWidth g ≤ slotWidth tag.1
+     | .inr c => modeWidth c ≤ slotWidth tag.1)
+  leftModeCond_shape : ∀ {i} (r : LeftRow i),
+    match leftModeCond r with
+    | .always => ∀ tag ∈ leftSupMarks r, ∃ g, tag.2.1 = .inl g
+    | .off c => leftSupMarks r = [] ∨ ∃ a0, leftSupMarks r = [(modeSlot c, .inl (modePartner c), a0)]
+    | .on c =>
+      leftSupMarks r = [(modeSlot c, .inl (modePartner c), false)] ∨
+      ∃ s a1, leftSupMarks r = [(modeSlot c, .inl (modePartner c), true), (s, .inr c, a1)]
   leftReqCalls : ∀ {i}, LeftRow i → List ReqCall
   leftReqCalls_len : ∀ {i} (r : LeftRow i), (leftReqCalls r).length ≤ 2
   leftReqCalls_pol : ∀ {i} (r : LeftRow i), ∀ rc ∈ leftReqCalls r,
@@ -572,7 +634,8 @@ structure BilateralSystem where
   left_pieces_disjoint : ∀ {i} (r : LeftRow i)
     (rem : PartialWord CopyCoord) (_hrem : rem ∈ leftRemCode r)
     (supPools : Fin (leftSupMarks r).length → Pool)
-    (hsupW : ∀ idx, poolWidth (supPools idx) = supPolWidth ((leftSupMarks r).get idx).2.1)
+    (hsupW : ∀ idx, poolWidth (supPools idx) =
+      Sum.elim supPolWidth modeWidth ((leftSupMarks r).get idx).2.1)
     (supWords : ∀ idx : Fin (leftSupMarks r).length, Word5 (poolWidth (supPools idx)))
     (reqInsts : ∀ idx : Fin (leftReqCalls r).length, ReqInstr ((leftReqCalls r).get idx).2.1)
     (reqWords : ∀ idx : Fin (leftReqCalls r).length,
@@ -582,7 +645,12 @@ structure BilateralSystem where
     let supEmbedded : List (PartialWord CopyCoord) :=
       List.ofFn fun idx : Fin (leftSupMarks r).length =>
         embedSlotPrefix false ((leftSupMarks r).get idx).1
-          (by rw [hsupW idx]; exact (leftSupMarks_pol r _ (List.get_mem _ _)).2)
+          (by
+            rw [hsupW idx]
+            have hp := leftSupMarks_pol r _ (List.get_mem _ idx)
+            cases hsrc : ((leftSupMarks r).get idx).2.1 with
+            | inl g => rw [hsrc] at hp; exact hp.2
+            | inr c => rw [hsrc] at hp; exact hp)
           (supWords idx)
     let reqEmbedded : List (PartialWord CopyCoord) :=
       List.ofFn fun idx : Fin (leftReqCalls r).length => (reqWords idx).loc
@@ -601,20 +669,23 @@ structure BilateralSystem where
       List.ofFn fun idx : Fin (rightReqCalls r).length => (reqWords idx).loc
     (rem :: reqEmbedded).Pairwise SupportDisjoint
 
-  /-- Left side comparison witnesses (fixed, request, or supply witness) across every distinct pair
-      of rows in the same block or across a comparison edge `blockEdge i₁ i₂`. -/
+  /-- Left side comparison witnesses (fixed, request, or supply witness) across every distinct,
+      mode-compatible pair of rows in the same block or across a comparison edge `blockEdge i₁ i₂`. -/
   left_comparison : ∀ {i₁ i₂ : Fin 5} (r₁ : LeftRow i₁) (r₂ : LeftRow i₂),
-    ((i₁ = i₂ ∧ HEq r₁ r₂ → False) ∧ (i₁ = i₂ ∨ blockEdge i₁ i₂ = true)) →
+    ((i₁ = i₂ ∧ HEq r₁ r₂ → False) ∧ (i₁ = i₂ ∨ blockEdge i₁ i₂ = true) ∧
+     modeCompatible (leftModeCond r₁) (leftModeCond r₂)) →
     HasRequestWitness (leftReqCalls r₁) (leftReqCalls r₂) ∨
     HasSupplyWitness (leftSupMarks r₁) (leftSupMarks r₂) ∨
     (∀ (rem₁ : PartialWord CopyCoord), rem₁ ∈ leftRemCode r₁ →
      ∀ (rem₂ : PartialWord CopyCoord), rem₂ ∈ leftRemCode r₂ →
      ∀ (sp₁ : Fin (leftSupMarks r₁).length → Pool)
-       (hsw₁ : ∀ idx, poolWidth (sp₁ idx) = supPolWidth ((leftSupMarks r₁).get idx).2.1)
+       (hsw₁ : ∀ idx, poolWidth (sp₁ idx) =
+         Sum.elim supPolWidth modeWidth ((leftSupMarks r₁).get idx).2.1)
        (sw₁ : ∀ idx, Word5 (poolWidth (sp₁ idx))),
        (∀ idx, HasRole (sp₁ idx) ((leftSupMarks r₁).get idx).2.2 (sw₁ idx)) →
      ∀ (sp₂ : Fin (leftSupMarks r₂).length → Pool)
-       (hsw₂ : ∀ idx, poolWidth (sp₂ idx) = supPolWidth ((leftSupMarks r₂).get idx).2.1)
+       (hsw₂ : ∀ idx, poolWidth (sp₂ idx) =
+         Sum.elim supPolWidth modeWidth ((leftSupMarks r₂).get idx).2.1)
        (sw₂ : ∀ idx, Word5 (poolWidth (sp₂ idx))),
        (∀ idx, HasRole (sp₂ idx) ((leftSupMarks r₂).get idx).2.2 (sw₂ idx)) →
      ∀ (ri₁ : ∀ idx : Fin (leftReqCalls r₁).length, ReqInstr ((leftReqCalls r₁).get idx).2.1)
@@ -628,11 +699,21 @@ structure BilateralSystem where
      PWSeparated
        (mergePWList (rem₁ ::
          (List.ofFn fun idx => embedSlotPrefix false ((leftSupMarks r₁).get idx).1
-           (by rw [hsw₁ idx]; exact (leftSupMarks_pol r₁ _ (List.get_mem _ _)).2) (sw₁ idx)) ++
+           (by
+             rw [hsw₁ idx]; have hp := leftSupMarks_pol r₁ _ (List.get_mem _ idx)
+             cases hsrc : ((leftSupMarks r₁).get idx).2.1 with
+             | inl _ => rw [hsrc] at hp; exact hp.2
+             | inr _ => rw [hsrc] at hp; exact hp)
+           (sw₁ idx)) ++
          (List.ofFn fun idx => (rw₁ idx).loc)))
        (mergePWList (rem₂ ::
          (List.ofFn fun idx => embedSlotPrefix false ((leftSupMarks r₂).get idx).1
-           (by rw [hsw₂ idx]; exact (leftSupMarks_pol r₂ _ (List.get_mem _ _)).2) (sw₂ idx)) ++
+           (by
+             rw [hsw₂ idx]; have hp := leftSupMarks_pol r₂ _ (List.get_mem _ idx)
+             cases hsrc : ((leftSupMarks r₂).get idx).2.1 with
+             | inl _ => rw [hsrc] at hp; exact hp.2
+             | inr _ => rw [hsrc] at hp; exact hp)
+           (sw₂ idx)) ++
          (List.ofFn fun idx => (rw₂ idx).loc))))
 
   /-- Right side comparison witnesses (fixed or request witness) across every distinct pair
@@ -671,18 +752,20 @@ structure BilateralSystem where
   altFintype : ∀ σ, Fintype (Alt σ)
   altDecEq : ∀ σ, DecidableEq (Alt σ)
   altBp : ∀ {σ}, Alt σ → Fin 5
-  altS : ∀ {σ}, Alt σ → List (Pol × Role)
+  altMC : ∀ {σ}, Alt σ → ModeCond ModeClass
+  altS : ∀ {σ}, Alt σ → List (SupSrc ModeClass × Role)
   altT : ∀ {σ}, Alt σ → List (Pol × Fin 3)
   altT' : ∀ {σ}, Alt σ → List (Pol × Fin 3)
   altCompat : ∀ {σ} (z : Alt σ), sigCompat σ (altS z)
   altReqL : ∀ {σ} (z : Alt σ) (idx : Fin (altT z).length),
     Σ inst : ReqInstr ((altT z).get idx).1,
-      Fin (reqParPools ((altT z).get idx).1 inst).length → Role
+      Fin (reqParPools ((altT z).get idx).1 inst).length → Option Role
   altReqR : ∀ {σ} (z : Alt σ) (idx : Fin (altT' z).length),
     Σ inst : ReqInstr ((altT' z).get idx).1,
-      Fin (reqParPools ((altT' z).get idx).1 inst).length → Role
+      Fin (reqParPools ((altT' z).get idx).1 inst).length → Option Role
   alt_ext : ∀ {σ} (z₁ z₂ : Alt σ),
-    altBp z₁ = altBp z₂ → altS z₁ = altS z₂ → altT z₁ = altT z₂ → altT' z₁ = altT' z₂ →
+    altBp z₁ = altBp z₂ → altMC z₁ = altMC z₂ →
+    altS z₁ = altS z₂ → altT z₁ = altT z₂ → altT' z₁ = altT' z₂ →
     HEq (altReqL z₁) (altReqL z₂) → HEq (altReqR z₁) (altReqR z₂) → z₁ = z₂
 
   /-- Rounded integer alternative weights `N_alt σ z` (scaled by `G6`). -/
@@ -697,7 +780,8 @@ structure BilateralSystem where
   hZ_eq : Z = ∑ σ ∈ activeSigs, C_sig σ * ∑ z : Alt σ, N_alt σ z
   hB_eq : ∀ s : Typ, B s = ∑ σ ∈ activeSigs, C_sig σ * (∑ z : Alt σ, N_alt σ z) * sigMult σ s
 
-attribute [instance] BilateralSystem.reqInstrFintype BilateralSystem.reqInstrDecEq
+attribute [instance] BilateralSystem.modeClassFintype BilateralSystem.modeClassDecEq
+  BilateralSystem.reqInstrFintype BilateralSystem.reqInstrDecEq
   BilateralSystem.leftRowFintype BilateralSystem.leftRowDecEq
   BilateralSystem.rightRowFintype BilateralSystem.rightRowDecEq
   BilateralSystem.altFintype BilateralSystem.altDecEq
@@ -705,6 +789,18 @@ attribute [instance] BilateralSystem.reqInstrFintype BilateralSystem.reqInstrDec
 namespace BilateralSystem
 
 variable (sys : BilateralSystem)
+
+/-- Width of a supply source (`SupSrc ModeClass`). -/
+abbrev supSrcWidth : SupSrc sys.ModeClass → ℕ :=
+  Sum.elim sys.supPolWidth sys.modeWidth
+
+lemma leftSupMarks_width_le {i : Fin 5} (r : sys.LeftRow i)
+    (idx : Fin (sys.leftSupMarks r).length) :
+    sys.supSrcWidth ((sys.leftSupMarks r).get idx).2.1 ≤ slotWidth ((sys.leftSupMarks r).get idx).1 := by
+  have hp := sys.leftSupMarks_pol r _ (List.get_mem _ idx)
+  cases hsrc : ((sys.leftSupMarks r).get idx).2.1 with
+  | inl g => rw [hsrc] at hp; exact hp.2
+  | inr c => rw [hsrc] at hp; exact hp
 
 /-- Pool total supply `B_pool k = B (k, false) + B (k, true)`. -/
 def B_pool (k : Pool) : ℕ := sys.B (k, false) + sys.B (k, true)
@@ -714,37 +810,103 @@ lemma B_pool_pos (k : Pool) : 0 < sys.B_pool k := by
   have h1 := sys.hB_pos (k, false)
   omega
 
-/-- Supply probability product `P(S, σ) = ∏_v supProb g_v k_v` along matching lists. -/
-noncomputable def supProbProd (σ : Sig18) (S : List (Pol × Role)) : ℝ :=
-  ((sigToList σ).zip S).foldl (fun acc p => acc * sys.supProb p.2.1 p.1.1) 1
+/-- Exact supply+mode marginal probability `P(mc, S, σ)` for a left alternative. -/
+noncomputable def altSupProb (σ : Sig18) (mc : ModeCond sys.ModeClass)
+    (S : List (SupSrc sys.ModeClass × Role)) : ℝ :=
+  match mc with
+  | .always =>
+    ((sigToList σ).zip S).foldl (fun acc p =>
+      acc * match p.2.1 with
+            | .inl g => sys.supProb g p.1.1
+            | .inr _ => 0) 1
+  | .off c =>
+    match sigToList σ, S with
+    | [], [] => 1 - ∑ k : Pool, ∑ l : Pool, sys.modeProb c k l
+    | [(k0, _)], [(.inl _, _)] =>
+      sys.supProb (sys.modePartner c) k0 - ∑ l : Pool, sys.modeProb c k0 l
+    | _, _ => 0
+  | .on c =>
+    match sigToList σ, S with
+    | [(k0, _)], [(.inl _, _)] => ∑ l : Pool, sys.modeProb c k0 l
+    | [(k0, _), (k1, _)], [(.inl _, _), (.inr _, _)] => sys.modeProb c k0 k1
+    | _, _ => 0
 
-lemma supProbProd_nonneg (σ : Sig18) (S : List (Pol × Role)) : 0 ≤ sys.supProbProd σ S := by
-  unfold supProbProd
-  have aux : ∀ (l : List (Typ × (Pol × Role))) (acc : ℝ), 0 ≤ acc →
-      0 ≤ l.foldl (fun a p => a * sys.supProb p.2.1 p.1.1) acc := by
-    intro l
-    induction l with
-    | nil => intro acc h; exact h
-    | cons x xs ih =>
-      intro acc h
-      exact ih _ (mul_nonneg h (sys.supProb_nonneg _ _))
-  exact aux _ 1 zero_le_one
+lemma altSupProb_nonneg (σ : Sig18) (mc : ModeCond sys.ModeClass)
+    (S : List (SupSrc sys.ModeClass × Role)) : 0 ≤ sys.altSupProb σ mc S := by
+  unfold altSupProb
+  cases mc with
+  | always =>
+    have aux : ∀ (l : List (Typ × (SupSrc sys.ModeClass × Role))) (acc : ℝ), 0 ≤ acc →
+        0 ≤ l.foldl (fun a p => a * match p.2.1 with | .inl g => sys.supProb g p.1.1 | .inr _ => 0) acc := by
+      intro l
+      induction l with
+      | nil => intro acc h; exact h
+      | cons x xs ih =>
+        intro acc h
+        apply ih
+        refine mul_nonneg h ?_
+        cases x.2.1 with
+        | inl g => exact sys.supProb_nonneg g _
+        | inr _ => exact le_refl (0 : ℝ)
+    exact aux _ 1 zero_le_one
+  | off c =>
+    rcases hσ : sigToList σ with _ | ⟨⟨k0, r0⟩, _ | ⟨⟨k1, r1⟩, xs⟩⟩
+    · rcases S with _ | ⟨y, ys⟩
+      · dsimp only
+        have hsum : (∑ k : Pool, ∑ l : Pool, sys.modeProb c k l) ≤ 1 := by
+          calc (∑ k : Pool, ∑ l : Pool, sys.modeProb c k l)
+              ≤ ∑ k : Pool, sys.supProb (sys.modePartner c) k :=
+                Finset.sum_le_sum fun k _ => sys.modeProb_le c k
+            _ = 1 := sys.supProb_sum _ (sys.modePartner_isSup c)
+        linarith
+      · simp
+    · rcases S with _ | ⟨⟨y1, y2⟩, _ | ⟨z, zs⟩⟩
+      · simp
+      · cases y1 with
+        | inl g => dsimp only; linarith [sys.modeProb_le c k0]
+        | inr _ => simp
+      · simp
+    · simp
+  | on c =>
+    rcases hσ : sigToList σ with _ | ⟨⟨k0, r0⟩, _ | ⟨⟨k1, r1⟩, _ | ⟨x2, xs2⟩⟩⟩
+    · simp
+    · rcases S with _ | ⟨⟨y1, y2⟩, _ | ⟨z, zs⟩⟩
+      · simp
+      · cases y1 with
+        | inl g => dsimp only; exact Finset.sum_nonneg fun l _ => sys.modeProb_nonneg c k0 l
+        | inr _ => simp
+      · simp
+    · rcases S with _ | ⟨⟨y1, y2⟩, _ | ⟨⟨z1, z2⟩, _ | ⟨w, ws⟩⟩⟩
+      · simp
+      · simp
+      · cases y1 with
+        | inl g =>
+          cases z1 with
+          | inl _ => simp
+          | inr _ => dsimp only; exact sys.modeProb_nonneg c k0 k1
+        | inr _ => simp
+      · simp
+    · simp
 
-/-- Exact parent demand count `r_s(z)` of type `s` across all left and right requests of `z`. -/
+/-- Exact parent demand count `r_s(z)` of type `s` across all non-omitted left and right requests of `z`. -/
 def altParDemand {σ : Sig18} (z : sys.Alt σ) (s : Typ) : ℕ :=
   (∑ idx : Fin (sys.altT z).length,
     let req := sys.altReqL z idx
     let pools := sys.reqParPools ((sys.altT z).get idx).1 req.1
-    (Finset.univ.filter fun p : Fin pools.length => (pools.get p, req.2 p) = s).card) +
+    (Finset.univ.filter fun p : Fin pools.length =>
+      (req.2 p).map (fun a => (pools.get p, a)) = some s).card) +
   (∑ idx : Fin (sys.altT' z).length,
     let req := sys.altReqR z idx
     let pools := sys.reqParPools ((sys.altT' z).get idx).1 req.1
-    (Finset.univ.filter fun p : Fin pools.length => (pools.get p, req.2 p) = s).card)
+    (Finset.univ.filter fun p : Fin pools.length =>
+      (req.2 p).map (fun a => (pools.get p, a)) = some s).card)
 
-/-- Left rows of block `leftBlock bp` matching supply sequence `S` and request sequence `T`. -/
-def leftTable (bp : Fin 5) (S : List (Pol × Role)) (T : List (Pol × Fin 3)) :
+/-- Left rows of block `leftBlock bp` matching mode condition `mc`, supply sequence `S`, and request sequence `T`. -/
+def leftTable (bp : Fin 5) (mc : ModeCond sys.ModeClass)
+    (S : List (SupSrc sys.ModeClass × Role)) (T : List (Pol × Fin 3)) :
     Finset (sys.LeftRow (leftBlock bp)) :=
   Finset.univ.filter fun r =>
+    sys.leftModeCond r = mc ∧
     ((sys.leftSupMarks r).map fun t => t.2) = S ∧
     ((sys.leftReqCalls r).map fun t => t.2) = T
 
@@ -756,25 +918,27 @@ def rightTable (bp : Fin 5) (T' : List (Pol × Fin 3)) :
 
 /-- Exact unrounded weight of an expanded alternative `z : sys.Alt σ` (including prices `x_s`). -/
 noncomputable def altExactWt {σ : Sig18} (z : sys.Alt σ) : ℝ :=
-  (∑ r ∈ sys.leftTable (sys.altBp z) (sys.altS z) (sys.altT z),
+  (∑ r ∈ sys.leftTable (sys.altBp z) (sys.altMC z) (sys.altS z) (sys.altT z),
       pwWeight sys.t (sys.leftRemCode r)) *
   (∑ r' ∈ sys.rightTable (sys.altBp z) (sys.altT' z),
       pwWeight sys.t (sys.rightRemCode r')) *
-  sys.supProbProd σ (sys.altS z) *
+  sys.altSupProb σ (sys.altMC z) (sys.altS z) *
   (∏ idx : Fin (sys.altT z).length,
       let g := ((sys.altT z).get idx).1
       let c := ((sys.altT z).get idx).2
       let req := sys.altReqL z idx
       let pools := sys.reqParPools g req.1
       sys.reqProb g req.1 * sys.jointClassWt g req.1 c req.2 *
-        ∏ p : Fin pools.length, sys.x (pools.get p, req.2 p)) *
+        ∏ p : Fin pools.length,
+          Option.elim (req.2 p) (1 : ℝ) (fun a => sys.x (pools.get p, a))) *
   (∏ idx : Fin (sys.altT' z).length,
       let g := ((sys.altT' z).get idx).1
       let c := ((sys.altT' z).get idx).2
       let req := sys.altReqR z idx
       let pools := sys.reqParPools g req.1
       sys.reqProb g req.1 * sys.jointClassWt g req.1 c req.2 *
-        ∏ p : Fin pools.length, sys.x (pools.get p, req.2 p))
+        ∏ p : Fin pools.length,
+          Option.elim (req.2 p) (1 : ℝ) (fun a => sys.x (pools.get p, a)))
 
 end BilateralSystem
 

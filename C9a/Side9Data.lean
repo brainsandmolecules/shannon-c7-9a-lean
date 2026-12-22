@@ -1,7 +1,7 @@
 module
 
 public import C9a.FastLookup
-public import C9a.PolyEval
+public import C9a.PolyData
 
 @[expose] public section
 

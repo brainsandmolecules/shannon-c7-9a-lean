@@ -98,17 +98,19 @@ abbrev SupPol := {g : Pol // sys.isSupPol g = true}
 /-- Request policy subtype (`isSupPol g = false`). -/
 abbrev ReqPol := {g : Pol // sys.isSupPol g = false}
 
-/-- Independent instruction schedule for a single main copy. -/
+/-- Independent instruction schedule for a single main copy (including correlated mode draws). -/
 structure SingleCopySched where
   sup : Slot → sys.SupPol → Pool
+  mode : sys.ModeClass → Option Pool
   req : Bool → Slot → (g : sys.ReqPol) → sys.ReqInstr g.1
 
 def singleCopySchedEquiv :
     sys.SingleCopySched ≃
       ((Slot × sys.SupPol → Pool) ×
+       (sys.ModeClass → Option Pool) ×
        (∀ a : Bool × Slot × sys.ReqPol, sys.ReqInstr a.2.2.1)) where
-  toFun sc := (fun p => sc.sup p.1 p.2, fun a => sc.req a.1 a.2.1 a.2.2)
-  invFun p := ⟨fun s g => p.1 (s, g), fun b s g => p.2 (b, s, g)⟩
+  toFun sc := (fun p => sc.sup p.1 p.2, sc.mode, fun a => sc.req a.1 a.2.1 a.2.2)
+  invFun p := ⟨fun s g => p.1 (s, g), p.2.1, fun b s g => p.2.2 (b, s, g)⟩
   left_inv _ := rfl
   right_inv _ := rfl
 
@@ -118,35 +120,148 @@ instance : Fintype sys.SingleCopySched :=
 instance : DecidableEq sys.SingleCopySched :=
   sys.singleCopySchedEquiv.decidableEq
 
+/-- Conditional probability `P(mode c = ol | partner drew k)` (zero-division safe when `supProb = 0`). -/
+noncomputable def modeCondProb (c : sys.ModeClass) (k : Pool) (ol : Option Pool) : ℝ :=
+  if sys.supProb (sys.modePartner c) k = 0 then
+    match ol with
+    | none => 1
+    | some _ => 0
+  else
+    match ol with
+    | none => (sys.supProb (sys.modePartner c) k - ∑ l : Pool, sys.modeProb c k l) /
+                sys.supProb (sys.modePartner c) k
+    | some l => sys.modeProb c k l / sys.supProb (sys.modePartner c) k
+
+lemma modeCondProb_nonneg (c : sys.ModeClass) (k : Pool) (ol : Option Pool) :
+    0 ≤ sys.modeCondProb c k ol := by
+  unfold modeCondProb
+  split
+  · cases ol <;> norm_num
+  · next hne =>
+    have hpos : 0 < sys.supProb (sys.modePartner c) k :=
+      lt_of_le_of_ne (sys.supProb_nonneg _ _) (Ne.symm hne)
+    cases ol with
+    | none => exact div_nonneg (sub_nonneg.mpr (sys.modeProb_le c k)) hpos.le
+    | some l => exact div_nonneg (sys.modeProb_nonneg c k l) hpos.le
+
+lemma sum_modeCondProb (c : sys.ModeClass) (k : Pool) :
+    ∑ ol : Option Pool, sys.modeCondProb c k ol = 1 := by
+  rw [Fintype.sum_option]
+  unfold modeCondProb
+  split
+  · simp
+  · next hne =>
+    rw [← Finset.sum_div, ← add_div]
+    have hadd : (sys.supProb (sys.modePartner c) k - ∑ l : Pool, sys.modeProb c k l) +
+        ∑ l : Pool, sys.modeProb c k l = sys.supProb (sys.modePartner c) k := by ring
+    rw [hadd, div_self hne]
+
+lemma supProb_mul_modeCondProb_some (c : sys.ModeClass) (k l : Pool) :
+    sys.supProb (sys.modePartner c) k * sys.modeCondProb c k (some l) = sys.modeProb c k l := by
+  unfold modeCondProb
+  split
+  · next h0 =>
+    rw [h0, zero_mul]
+    have hle1 : sys.modeProb c k l ≤ ∑ l' : Pool, sys.modeProb c k l' :=
+      Finset.single_le_sum (fun l' _ => sys.modeProb_nonneg c k l') (Finset.mem_univ l)
+    have hle2 : ∑ l' : Pool, sys.modeProb c k l' ≤ 0 := h0 ▸ sys.modeProb_le c k
+    exact (le_antisymm (le_trans hle1 hle2) (sys.modeProb_nonneg c k l)).symm
+  · next hne =>
+    exact mul_div_cancel₀ _ hne
+
+lemma supProb_mul_modeCondProb_none (c : sys.ModeClass) (k : Pool) :
+    sys.supProb (sys.modePartner c) k * sys.modeCondProb c k none =
+    sys.supProb (sys.modePartner c) k - ∑ l : Pool, sys.modeProb c k l := by
+  unfold modeCondProb
+  split
+  · next h0 =>
+    rw [h0, zero_mul]
+    have hle : ∑ l : Pool, sys.modeProb c k l ≤ 0 := h0 ▸ sys.modeProb_le c k
+    have hnn : 0 ≤ ∑ l : Pool, sys.modeProb c k l :=
+      Finset.sum_nonneg fun l _ => sys.modeProb_nonneg c k l
+    linarith
+  · next hne =>
+    exact mul_div_cancel₀ _ hne
+
+lemma supProb_mul_sum_modeCondProb_some (c : sys.ModeClass) (k : Pool) :
+    sys.supProb (sys.modePartner c) k * (∑ l : Pool, sys.modeCondProb c k (some l)) =
+    ∑ l : Pool, sys.modeProb c k l := by
+  rw [Finset.mul_sum]
+  exact Finset.sum_congr rfl fun l _ => sys.supProb_mul_modeCondProb_some c k l
+
+lemma sum_supProb_mul_modeCondProb_none (c : sys.ModeClass) :
+    (∑ k : Pool, sys.supProb (sys.modePartner c) k * sys.modeCondProb c k none) =
+    1 - ∑ k : Pool, ∑ l : Pool, sys.modeProb c k l := by
+  simp_rw [sys.supProb_mul_modeCondProb_none c]
+  rw [Finset.sum_sub_distrib, sys.supProb_sum _ (sys.modePartner_isSup c)]
+
 /-- Exact probability of a single-copy schedule `sc`. -/
 noncomputable def singleCopyProb (sc : sys.SingleCopySched) : ℝ :=
   (∏ a : Slot × sys.SupPol, sys.supProb a.2.1 (sc.sup a.1 a.2)) *
+  (∏ c : sys.ModeClass,
+    sys.modeCondProb c (sc.sup (sys.modeSlot c) ⟨sys.modePartner c, sys.modePartner_isSup c⟩) (sc.mode c)) *
   (∏ a : Bool × Slot × sys.ReqPol, sys.reqProb a.2.2.1 (sc.req a.1 a.2.1 a.2.2))
 
 lemma singleCopyProb_nonneg (sc : sys.SingleCopySched) : 0 ≤ sys.singleCopyProb sc := by
   unfold singleCopyProb
   exact mul_nonneg
-    (Finset.prod_nonneg fun a _ => sys.supProb_nonneg _ _)
+    (mul_nonneg
+      (Finset.prod_nonneg fun a _ => sys.supProb_nonneg _ _)
+      (Finset.prod_nonneg fun c _ => sys.modeCondProb_nonneg _ _ _))
     (Finset.prod_nonneg fun a _ => sys.reqProb_nonneg _ _)
 
 lemma sum_singleCopyProb : ∑ sc : sys.SingleCopySched, sys.singleCopyProb sc = 1 := by
   rw [← Equiv.sum_comp sys.singleCopySchedEquiv.symm, Fintype.sum_prod_type]
+  simp_rw [Fintype.sum_prod_type]
   have h1 : ∀ f : Slot × sys.SupPol → Pool,
-      (∑ g : (∀ a : Bool × Slot × sys.ReqPol, sys.ReqInstr a.2.2.1),
-        sys.singleCopyProb (sys.singleCopySchedEquiv.symm (f, g))) =
+      (∑ m : sys.ModeClass → Option Pool,
+       ∑ g : (∀ a : Bool × Slot × sys.ReqPol, sys.ReqInstr a.2.2.1),
+        sys.singleCopyProb (sys.singleCopySchedEquiv.symm (f, m, g))) =
       ∏ a : Slot × sys.SupPol, sys.supProb a.2.1 (f a) := by
     intro f
-    change (∑ g : (∀ a : Bool × Slot × sys.ReqPol, sys.ReqInstr a.2.2.1),
-      (∏ a : Slot × sys.SupPol, sys.supProb a.2.1 (f a)) *
-      (∏ a : Bool × Slot × sys.ReqPol, sys.reqProb a.2.2.1 (g a))) =
-      ∏ a : Slot × sys.SupPol, sys.supProb a.2.1 (f a)
+    have hreq : ∀ m : sys.ModeClass → Option Pool,
+        (∑ g : (∀ a : Bool × Slot × sys.ReqPol, sys.ReqInstr a.2.2.1),
+          sys.singleCopyProb (sys.singleCopySchedEquiv.symm (f, m, g))) =
+        (∏ a : Slot × sys.SupPol, sys.supProb a.2.1 (f a)) *
+        (∏ c : sys.ModeClass,
+          sys.modeCondProb c (f (sys.modeSlot c, ⟨sys.modePartner c, sys.modePartner_isSup c⟩)) (m c)) := by
+      intro m
+      change (∑ g : (∀ a : Bool × Slot × sys.ReqPol, sys.ReqInstr a.2.2.1),
+        ((∏ a : Slot × sys.SupPol, sys.supProb a.2.1 (f a)) *
+         (∏ c : sys.ModeClass,
+           sys.modeCondProb c (f (sys.modeSlot c, ⟨sys.modePartner c, sys.modePartner_isSup c⟩)) (m c))) *
+        (∏ a : Bool × Slot × sys.ReqPol, sys.reqProb a.2.2.1 (g a))) = _
+      rw [← Finset.mul_sum, ← Fintype.prod_sum]
+      have hone : (∏ a : Bool × Slot × sys.ReqPol, ∑ inst : sys.ReqInstr a.2.2.1, sys.reqProb a.2.2.1 inst) = 1 :=
+        Finset.prod_eq_one fun a _ => sys.reqProb_sum a.2.2.1 a.2.2.2
+      rw [hone, mul_one]
+    simp_rw [hreq]
     rw [← Finset.mul_sum, ← Fintype.prod_sum]
-    have hone : (∏ a : Bool × Slot × sys.ReqPol, ∑ inst : sys.ReqInstr a.2.2.1, sys.reqProb a.2.2.1 inst) = 1 :=
-      Finset.prod_eq_one fun a _ => sys.reqProb_sum a.2.2.1 a.2.2.2
-    rw [hone, mul_one]
+    have hmone : (∏ c : sys.ModeClass,
+        ∑ ol : Option Pool, sys.modeCondProb c (f (sys.modeSlot c, ⟨sys.modePartner c, sys.modePartner_isSup c⟩)) ol) = 1 :=
+      Finset.prod_eq_one fun c _ => sys.sum_modeCondProb c _
+    rw [hmone, mul_one]
   simp_rw [h1]
   rw [← Fintype.prod_sum]
   exact Finset.prod_eq_one fun a _ => sys.supProb_sum a.2.1 a.2.2
+
+/-- Whether a schedule's mode draws satisfy a row's `ModeCond`. -/
+def modeMatches {M : Type} (mode : M → Option Pool) : ModeCond M → Prop
+  | .always => True
+  | .off c => mode c = none
+  | .on c => (mode c).isSome = true
+
+lemma modeCompatible_of_modeMatches {M : Type} {mode : M → Option Pool}
+    {mc₁ mc₂ : ModeCond M} (h₁ : modeMatches mode mc₁) (h₂ : modeMatches mode mc₂) :
+    modeCompatible mc₁ mc₂ := by
+  rintro ⟨c, ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩⟩
+  · simp [modeMatches] at h₁ h₂; rw [h₁] at h₂; simp at h₂
+  · simp [modeMatches] at h₁ h₂; rw [h₂] at h₁; simp at h₁
+
+/-- Scheduled pool for any supply source `(s, src)` under `sc`. -/
+def supSrcPool (sc : sys.SingleCopySched) (s : Slot) : SupSrc sys.ModeClass → Pool
+  | .inl g => if h : sys.isSupPol g = true then sc.sup s ⟨g, h⟩ else ⟨0, by omega⟩
+  | .inr c => (sc.mode c).getD ⟨0, by omega⟩
 
 /-- Legal supply words for a signature `σ : Sig18`. -/
 abbrev SupWords (σ : Sig18) :=
@@ -158,7 +273,7 @@ abbrev SupWords (σ : Sig18) :=
 structure CopyChoice (σ : Sig18) (supW : sys.SupWords σ) where
   z : sys.Alt σ
   rL : sys.LeftRow (leftBlock (sys.altBp z))
-  hrL : rL ∈ sys.leftTable (sys.altBp z) (sys.altS z) (sys.altT z)
+  hrL : rL ∈ sys.leftTable (sys.altBp z) (sys.altMC z) (sys.altS z) (sys.altT z)
   rR : sys.RightRow (rightBlock (sys.altBp z))
   hrR : rR ∈ sys.rightTable (sys.altBp z) (sys.altT' z)
   remL : PartialWord CopyCoord
@@ -167,13 +282,13 @@ structure CopyChoice (σ : Sig18) (supW : sys.SupWords σ) where
   hremR : remR ∈ sys.rightRemCode rR
   hsupW : ∀ idx : Fin (sigToList σ).length,
     poolWidth ((sigToList σ).get idx).1 =
-      sys.supPolWidth ((sys.leftSupMarks rL).get
+      sys.supSrcWidth ((sys.leftSupMarks rL).get
         (idx.cast (by
           have hc := sys.altCompat z
           unfold sigCompat at hc
           have h1 := congrArg List.length hc
           simp only [List.length_map] at h1
-          have h2 := congrArg List.length (Finset.mem_filter.mp hrL).2.1
+          have h2 := congrArg List.length (Finset.mem_filter.mp hrL).2.2.1
           simp only [List.length_map] at h2
           omega))).2.1
   jwL : ∀ idx : Fin (sys.altT z).length,
@@ -181,7 +296,7 @@ structure CopyChoice (σ : Sig18) (supW : sys.SupWords σ) where
   hjwL : ∀ idx : Fin (sys.altT z).length,
     let slot := ((sys.leftReqCalls rL).get
       (idx.cast (by
-        have h2 := congrArg List.length (Finset.mem_filter.mp hrL).2.2
+        have h2 := congrArg List.length (Finset.mem_filter.mp hrL).2.2.2
         simp only [List.length_map] at h2; omega))).1
     let g := ((sys.altT z).get idx).1
     let c := ((sys.altT z).get idx).2
@@ -209,13 +324,13 @@ variable {sys}
 lemma CopyChoice.len_sup {σ supW} (cc : sys.CopyChoice σ supW) :
     (sys.leftSupMarks cc.rL).length = (sigToList σ).length := by
   have hc := congrArg List.length (sys.altCompat cc.z)
-  have h2 := congrArg List.length (Finset.mem_filter.mp cc.hrL).2.1
+  have h2 := congrArg List.length (Finset.mem_filter.mp cc.hrL).2.2.1
   simp only [List.length_map] at hc h2
   omega
 
 lemma CopyChoice.len_reqL {σ supW} (cc : sys.CopyChoice σ supW) :
     (sys.leftReqCalls cc.rL).length = (sys.altT cc.z).length := by
-  have h2 := congrArg List.length (Finset.mem_filter.mp cc.hrL).2.2
+  have h2 := congrArg List.length (Finset.mem_filter.mp cc.hrL).2.2.2
   simp only [List.length_map] at h2
   exact h2
 
@@ -230,7 +345,7 @@ lemma CopyChoice.sup_role_eq {σ supW} (cc : sys.CopyChoice σ supW)
     ((sys.leftSupMarks cc.rL).get idx).2.2 = ((sigToList σ).get (idx.cast cc.len_sup)).2 := by
   have hc := sys.altCompat cc.z
   unfold sigCompat at hc
-  have hS := (Finset.mem_filter.mp cc.hrL).2.1
+  have hS := (Finset.mem_filter.mp cc.hrL).2.2.1
   have h1 : ((sigToList σ).map Prod.snd)[idx.val]? = ((sys.altS cc.z).map Prod.snd)[idx.val]? := by
     rw [hc]
   have h2 : (((sys.leftSupMarks cc.rL).map Prod.snd).map Prod.snd)[idx.val]? =
@@ -245,7 +360,7 @@ lemma CopyChoice.sup_role_eq {σ supW} (cc : sys.CopyChoice σ supW)
 lemma CopyChoice.reqL_snd_eq {σ supW} (cc : sys.CopyChoice σ supW)
     (idx : Fin (sys.leftReqCalls cc.rL).length) :
     ((sys.leftReqCalls cc.rL).get idx).2 = (sys.altT cc.z).get (idx.cast cc.len_reqL) := by
-  have hT := (Finset.mem_filter.mp cc.hrL).2.2
+  have hT := (Finset.mem_filter.mp cc.hrL).2.2.2
   have h1 : ((sys.leftReqCalls cc.rL).map Prod.snd)[idx.val]? = (sys.altT cc.z)[idx.val]? := by
     rw [hT]
   have hlen := cc.len_reqL
@@ -273,7 +388,7 @@ def CopyChoice.leftWord {σ supW} (cc : sys.CopyChoice σ supW) : PartialWord Co
       embedSlotPrefix false ((sys.leftSupMarks cc.rL).get idx).1
         (by
           have hw := cc.hsupW (idx.cast cc.len_sup)
-          have hpol := (sys.leftSupMarks_pol cc.rL _ (List.get_mem _ idx)).2
+          have hpol := sys.leftSupMarks_width_le cc.rL idx
           have hcast : ((idx.cast cc.len_sup).cast cc.len_sup.symm) = idx := by ext; rfl
           rw [hw]; simpa [hcast] using hpol)
         (supW (idx.cast cc.len_sup)).1
@@ -291,12 +406,18 @@ def CopyChoice.rightWord {σ supW} (cc : sys.CopyChoice σ supW) : PartialWord C
 def CopyChoice.word {σ supW} (cc : sys.CopyChoice σ supW) : PartialWord CopyCoord :=
   mergePW cc.leftWord cc.rightWord
 
-/-- Whether `cc` matches the single-copy instruction schedule `sc` at every supply and request mark. -/
+/-- Whether `cc` matches the single-copy instruction schedule `sc` at every mode, supply, and request mark. -/
 def CopyChoice.matchesSched {σ supW} (cc : sys.CopyChoice σ supW) (sc : sys.SingleCopySched) : Prop :=
+  modeMatches sc.mode (sys.leftModeCond cc.rL) ∧
   (∀ idx : Fin (sys.leftSupMarks cc.rL).length,
     let tag := (sys.leftSupMarks cc.rL).get idx
     let k := ((sigToList σ).get (idx.cast cc.len_sup)).1
-    sc.sup tag.1 ⟨tag.2.1, (sys.leftSupMarks_pol cc.rL tag (List.get_mem _ idx)).1⟩ = k) ∧
+    match hsrc : tag.2.1 with
+    | .inl g =>
+      sc.sup tag.1 ⟨g, by
+        have hp := sys.leftSupMarks_pol cc.rL tag (List.get_mem _ idx)
+        rw [hsrc] at hp; exact hp.1⟩ = k
+    | .inr c => sc.mode c = some k) ∧
   (∀ idx : Fin (sys.altT cc.z).length,
     let rc := (sys.leftReqCalls cc.rL).get (idx.cast cc.len_reqL.symm)
     let hpol : sys.isSupPol rc.2.1 = false := sys.leftReqCalls_pol cc.rL rc (List.get_mem _ _)
@@ -306,9 +427,33 @@ def CopyChoice.matchesSched {σ supW} (cc : sys.CopyChoice σ supW) (sc : sys.Si
     let hpol : sys.isSupPol rc.2.1 = false := sys.rightReqCalls_pol cc.rR rc (List.get_mem _ _)
     HEq (sc.req true rc.1 ⟨rc.2.1, hpol⟩) (sys.altReqR cc.z idx).1)
 
+lemma CopyChoice.matchesSched_supSrcPool {σ supW} {sc : sys.SingleCopySched}
+    (cc : sys.CopyChoice σ supW) (hm : cc.matchesSched sc)
+    (idx : Fin (sys.leftSupMarks cc.rL).length) :
+    sys.supSrcPool sc ((sys.leftSupMarks cc.rL).get idx).1 ((sys.leftSupMarks cc.rL).get idx).2.1 =
+    ((sigToList σ).get (idx.cast cc.len_sup)).1 := by
+  have hmi := hm.2.1 idx
+  dsimp only at hmi
+  split at hmi
+  · rename_i g hsrc
+    have hp := sys.leftSupMarks_pol cc.rL _ (List.get_mem _ idx)
+    rw [hsrc] at hp ⊢
+    dsimp only [supSrcPool] at hp ⊢
+    rw [dite_eq_left_of_eq_true (eq_true hp.1)]
+    exact hmi
+  · rename_i c hsrc
+    rw [hsrc]
+    dsimp only [supSrcPool]
+    rw [hmi]
+    rfl
+
 /-- Transport a `Word5 (poolWidth k₁)` across a pool equality `k₁ = k₂`. -/
 def castWord5 {k₁ k₂ : Pool} (h : k₁ = k₂) (w : Word5 (poolWidth k₁)) : Word5 (poolWidth k₂) := by
   subst h; exact w
+
+lemma castWord5_emptyPW {k₁ k₂ : Pool} (h : k₁ = k₂) :
+    castWord5 h (emptyPW (Fin (poolWidth k₁) × Fin 5)) = emptyPW (Fin (poolWidth k₂) × Fin 5) := by
+  subst h; rfl
 
 /-- Parent entry written by copy `cc` into pool `k` at reserved slot `(side, slot, g, eIdx)`, if any. -/
 noncomputable def CopyChoice.parEntry {σ supW} (cc : sys.CopyChoice σ supW)
@@ -325,7 +470,7 @@ noncomputable def CopyChoice.parEntry {σ supW} (cc : sys.CopyChoice σ supW)
       let pools := sys.reqParPools ((sys.altT cc.z).get idx).1 req.1
       if hlt : eIdx.val < pools.length then
         if hk : pools.get ⟨eIdx.val, hlt⟩ = k then
-          some (req.2 ⟨eIdx.val, hlt⟩, castWord5 hk ((cc.jwL idx).par ⟨eIdx.val, hlt⟩))
+          (req.2 ⟨eIdx.val, hlt⟩).map fun a => (a, castWord5 hk ((cc.jwL idx).par ⟨eIdx.val, hlt⟩))
         else none
       else none
     else none
@@ -338,7 +483,7 @@ noncomputable def CopyChoice.parEntry {σ supW} (cc : sys.CopyChoice σ supW)
       let pools := sys.reqParPools ((sys.altT' cc.z).get idx).1 req.1
       if hlt : eIdx.val < pools.length then
         if hk : pools.get ⟨eIdx.val, hlt⟩ = k then
-          some (req.2 ⟨eIdx.val, hlt⟩, castWord5 hk ((cc.jwR idx).par ⟨eIdx.val, hlt⟩))
+          (req.2 ⟨eIdx.val, hlt⟩).map fun a => (a, castWord5 hk ((cc.jwR idx).par ⟨eIdx.val, hlt⟩))
         else none
       else none
     else none
@@ -443,7 +588,7 @@ lemma CopyChoice.left_pieces_pw {σ supW} (cc : sys.CopyChoice σ supW) :
           embedSlotPrefix false ((sys.leftSupMarks cc.rL).get idx).1
             (by
               have hw := cc.hsupW (idx.cast cc.len_sup)
-              have hpol := (sys.leftSupMarks_pol cc.rL _ (List.get_mem _ idx)).2
+              have hpol := sys.leftSupMarks_width_le cc.rL idx
               have hcast : ((idx.cast cc.len_sup).cast cc.len_sup.symm) = idx := by ext; rfl
               rw [hw]; simpa [hcast] using hpol)
             (supW (idx.cast cc.len_sup)).1) ++
@@ -451,7 +596,7 @@ lemma CopyChoice.left_pieces_pw {σ supW} (cc : sys.CopyChoice σ supW) :
       SupportDisjoint := by
   let sp : Fin (sys.leftSupMarks cc.rL).length → Pool :=
     fun idx => ((sigToList σ).get (idx.cast cc.len_sup)).1
-  have hspW : ∀ idx, poolWidth (sp idx) = sys.supPolWidth ((sys.leftSupMarks cc.rL).get idx).2.1 := by
+  have hspW : ∀ idx, poolWidth (sp idx) = sys.supSrcWidth ((sys.leftSupMarks cc.rL).get idx).2.1 := by
     intro idx
     have hw := cc.hsupW (idx.cast cc.len_sup)
     have hcast : ((idx.cast cc.len_sup).cast cc.len_sup.symm) = idx := by ext; rfl
@@ -529,7 +674,8 @@ lemma CopyChoice.parEntry_left_eq {σ supW} (cc : sys.CopyChoice σ supW)
     let pools := sys.reqParPools g (sys.altReqL cc.z idx).1
     let k := pools.get e
     let eFin3 : Fin 3 := ⟨e.val, lt_of_lt_of_le e.isLt (sys.reqParPools_len g _)⟩
-    cc.parEntry k (false, slot, g, eFin3) = some ((sys.altReqL cc.z idx).2 e, (cc.jwL idx).par e) := by
+    cc.parEntry k (false, slot, g, eFin3) =
+      ((sys.altReqL cc.z idx).2 e).map fun a => (a, (cc.jwL idx).par e) := by
   classical
   intro slot g pools k eFin3
   have hex : ∃ i : Fin (sys.altT cc.z).length,
@@ -553,9 +699,9 @@ lemma CopyChoice.parEntry_left_eq {σ supW} (cc : sys.CopyChoice σ supW)
     have aux : ∀ (i : Fin (sys.altT cc.z).length), i = idx →
         (if hlt : eFin3.val < (sys.reqParPools ((sys.altT cc.z).get i).1 (sys.altReqL cc.z i).1).length then
           if hk : (sys.reqParPools ((sys.altT cc.z).get i).1 (sys.altReqL cc.z i).1).get ⟨eFin3.val, hlt⟩ = k then
-            some ((sys.altReqL cc.z i).2 ⟨eFin3.val, hlt⟩, castWord5 hk ((cc.jwL i).par ⟨eFin3.val, hlt⟩))
+            ((sys.altReqL cc.z i).2 ⟨eFin3.val, hlt⟩).map fun a => (a, castWord5 hk ((cc.jwL i).par ⟨eFin3.val, hlt⟩))
           else none
-        else none) = some ((sys.altReqL cc.z idx).2 e, (cc.jwL idx).par e) := by
+        else none) = ((sys.altReqL cc.z idx).2 e).map fun a => (a, (cc.jwL idx).par e) := by
       rintro i rfl
       split
       · split
@@ -574,7 +720,8 @@ lemma CopyChoice.parEntry_right_eq {σ supW} (cc : sys.CopyChoice σ supW)
     let pools := sys.reqParPools g (sys.altReqR cc.z idx).1
     let k := pools.get e
     let eFin3 : Fin 3 := ⟨e.val, lt_of_lt_of_le e.isLt (sys.reqParPools_len g _)⟩
-    cc.parEntry k (true, slot, g, eFin3) = some ((sys.altReqR cc.z idx).2 e, (cc.jwR idx).par e) := by
+    cc.parEntry k (true, slot, g, eFin3) =
+      ((sys.altReqR cc.z idx).2 e).map fun a => (a, (cc.jwR idx).par e) := by
   classical
   intro slot g pools k eFin3
   have hex : ∃ i : Fin (sys.altT' cc.z).length,
@@ -598,9 +745,9 @@ lemma CopyChoice.parEntry_right_eq {σ supW} (cc : sys.CopyChoice σ supW)
     have aux : ∀ (i : Fin (sys.altT' cc.z).length), i = idx →
         (if hlt : eFin3.val < (sys.reqParPools ((sys.altT' cc.z).get i).1 (sys.altReqR cc.z i).1).length then
           if hk : (sys.reqParPools ((sys.altT' cc.z).get i).1 (sys.altReqR cc.z i).1).get ⟨eFin3.val, hlt⟩ = k then
-            some ((sys.altReqR cc.z i).2 ⟨eFin3.val, hlt⟩, castWord5 hk ((cc.jwR i).par ⟨eFin3.val, hlt⟩))
+            ((sys.altReqR cc.z i).2 ⟨eFin3.val, hlt⟩).map fun a => (a, castWord5 hk ((cc.jwR i).par ⟨eFin3.val, hlt⟩))
           else none
-        else none) = some ((sys.altReqR cc.z idx).2 e, (cc.jwR idx).par e) := by
+        else none) = ((sys.altReqR cc.z idx).2 e).map fun a => (a, (cc.jwR idx).par e) := by
       rintro i rfl
       split
       · split
@@ -622,8 +769,8 @@ lemma CopyChoice.sep_of_joint_ne_left {σ₁ supW₁ σ₂ supW₂} {sc : sys.Si
     (hpol : ((sys.altT cc₁.z).get i₁).1 = ((sys.altT cc₂.z).get i₂).1)
     (hne : ¬ HEq (cc₁.jwL i₁) (cc₂.jwL i₂)) :
     PWSeparated cc₁.word cc₂.word ∨ CopyParSeparated cc₁ cc₂ := by
-  have hinst₁ := hm₁.2.1 i₁
-  have hinst₂ := hm₂.2.1 i₂
+  have hinst₁ := hm₁.2.2.1 i₁
+  have hinst₂ := hm₂.2.2.1 i₂
   have hpol1 := sys.leftReqCalls_pol cc₁.rL _ (List.get_mem _ (i₁.cast cc₁.len_reqL.symm))
   have hpol2 := sys.leftReqCalls_pol cc₂.rL _ (List.get_mem _ (i₂.cast cc₂.len_reqL.symm))
   have hg1 : ((sys.leftReqCalls cc₁.rL).get (i₁.cast cc₁.len_reqL.symm)).2.1 = ((sys.altT cc₁.z).get i₁).1 :=
@@ -684,7 +831,7 @@ lemma CopyChoice.sep_of_joint_ne_left {σ₁ supW₁ σ₂ supW₂} {sc : sys.Si
             embedSlotPrefix false ((sys.leftSupMarks cc₁.rL).get idx).1
               (by
                 have hw := cc₁.hsupW (idx.cast cc₁.len_sup)
-                have hpol := (sys.leftSupMarks_pol cc₁.rL _ (List.get_mem _ idx)).2
+                have hpol := sys.leftSupMarks_width_le cc₁.rL idx
                 have hcast : ((idx.cast cc₁.len_sup).cast cc₁.len_sup.symm) = idx := by ext; rfl
                 rw [hw]; simpa [hcast] using hpol)
               (supW₁ (idx.cast cc₁.len_sup)).1) ++
@@ -695,7 +842,7 @@ lemma CopyChoice.sep_of_joint_ne_left {σ₁ supW₁ σ₂ supW₂} {sc : sys.Si
             embedSlotPrefix false ((sys.leftSupMarks cc₂.rL).get idx).1
               (by
                 have hw := cc₂.hsupW (idx.cast cc₂.len_sup)
-                have hpol := (sys.leftSupMarks_pol cc₂.rL _ (List.get_mem _ idx)).2
+                have hpol := sys.leftSupMarks_width_le cc₂.rL idx
                 have hcast : ((idx.cast cc₂.len_sup).cast cc₂.len_sup.symm) = idx := by ext; rfl
                 rw [hw]; simpa [hcast] using hpol)
               (supW₂ (idx.cast cc₂.len_sup)).1) ++
@@ -704,25 +851,43 @@ lemma CopyChoice.sep_of_joint_ne_left {σ₁ supW₁ σ₂ supW₂} {sc : sys.Si
     exact ⟨c, a, b, mergePWList_eq_of_mem cc₁.left_pieces_pw hm1 ha,
            mergePWList_eq_of_mem cc₂.left_pieces_pw hm2 hb, hna⟩
   · right
-    let k := (sys.reqParPools ((sys.altT cc₂.z).get i₂).1 (sys.altReqL cc₂.z i₂).1).get e₂
-    let eFin3 : Fin 3 := ⟨e₂.val, lt_of_lt_of_le e₂.isLt (sys.reqParPools_len _ _)⟩
-    let ps : ParSlot := (false, ((sys.leftReqCalls cc₂.rL).get (i₂.cast cc₂.len_reqL.symm)).1,
-      ((sys.altT cc₂.z).get i₂).1, eFin3)
-    have hp1 := cc₁.parEntry_left_eq i₁ e₁
-    have hp2 := cc₂.parEntry_left_eq i₂ e₂
-    have heFin : (⟨e₁.val, lt_of_lt_of_le e₁.isLt (sys.reqParPools_len _ _)⟩ : Fin 3) = eFin3 :=
-      Fin.ext heval
-    have hps_eq : (false, ((sys.leftReqCalls cc₁.rL).get (i₁.cast cc₁.len_reqL.symm)).1,
-        ((sys.altT cc₁.z).get i₁).1,
-        (⟨e₁.val, lt_of_lt_of_le e₁.isLt (sys.reqParPools_len _ _)⟩ : Fin 3)) = ps :=
-      Prod.ext rfl (Prod.ext hslot (Prod.ext hpol heFin))
-    have hp1_tr : cc₁.parEntry k ps = some ((sys.altReqL cc₁.z i₁).2 e₁, castWord5 hk ((cc₁.jwL i₁).par e₁)) := by
-      have aux_tr : ∀ (k₁ k₂ : Pool) (hk' : k₁ = k₂) (ps₁ ps₂ : ParSlot) (a : Role) (w : Word5 (poolWidth k₁)),
-          ps₁ = ps₂ → cc₁.parEntry k₁ ps₁ = some (a, w) → cc₁.parEntry k₂ ps₂ = some (a, castWord5 hk' w) := by
-        rintro k₁ _ rfl ps₁ _ a w rfl h; exact h
-      exact aux_tr _ _ hk _ _ _ _ hps_eq hp1
-    exact ⟨k, ps, (sys.altReqL cc₁.z i₁).2 e₁, (sys.altReqL cc₂.z i₂).2 e₂,
-      castWord5 hk ((cc₁.jwL i₁).par e₁), (cc₂.jwL i₂).par e₂, hp1_tr, hp2, hpar hk⟩
+    have hsp := hpar hk
+    cases hr1 : (sys.altReqL cc₁.z i₁).2 e₁ with
+    | none =>
+      exfalso
+      have hemp := sys.jointWords_parNone false _ _ _ _ (cc₁.hjwL i₁).1 e₁
+        ((congrFun (cc₁.hjwL i₁).2.2 e₁).trans hr1)
+      rw [hemp, castWord5_emptyPW] at hsp
+      exact not_pwSeparated_emptyPW_left _ hsp
+    | some a₁ =>
+      cases hr2 : (sys.altReqL cc₂.z i₂).2 e₂ with
+      | none =>
+        exfalso
+        have hemp := sys.jointWords_parNone false _ _ _ _ (cc₂.hjwL i₂).1 e₂
+          ((congrFun (cc₂.hjwL i₂).2.2 e₂).trans hr2)
+        rw [hemp] at hsp
+        exact not_pwSeparated_emptyPW_right _ hsp
+      | some a₂ =>
+        let k := (sys.reqParPools ((sys.altT cc₂.z).get i₂).1 (sys.altReqL cc₂.z i₂).1).get e₂
+        let eFin3 : Fin 3 := ⟨e₂.val, lt_of_lt_of_le e₂.isLt (sys.reqParPools_len _ _)⟩
+        let ps : ParSlot := (false, ((sys.leftReqCalls cc₂.rL).get (i₂.cast cc₂.len_reqL.symm)).1,
+          ((sys.altT cc₂.z).get i₂).1, eFin3)
+        have hp1 := cc₁.parEntry_left_eq i₁ e₁
+        have hp2 := cc₂.parEntry_left_eq i₂ e₂
+        rw [hr1] at hp1; rw [hr2] at hp2
+        simp only [Option.map_some] at hp1 hp2
+        have heFin : (⟨e₁.val, lt_of_lt_of_le e₁.isLt (sys.reqParPools_len _ _)⟩ : Fin 3) = eFin3 :=
+          Fin.ext heval
+        have hps_eq : (false, ((sys.leftReqCalls cc₁.rL).get (i₁.cast cc₁.len_reqL.symm)).1,
+            ((sys.altT cc₁.z).get i₁).1,
+            (⟨e₁.val, lt_of_lt_of_le e₁.isLt (sys.reqParPools_len _ _)⟩ : Fin 3)) = ps :=
+          Prod.ext rfl (Prod.ext hslot (Prod.ext hpol heFin))
+        have hp1_tr : cc₁.parEntry k ps = some (a₁, castWord5 hk ((cc₁.jwL i₁).par e₁)) := by
+          have aux_tr : ∀ (k₁ k₂ : Pool) (hk' : k₁ = k₂) (ps₁ ps₂ : ParSlot) (a : Role) (w : Word5 (poolWidth k₁)),
+              ps₁ = ps₂ → cc₁.parEntry k₁ ps₁ = some (a, w) → cc₁.parEntry k₂ ps₂ = some (a, castWord5 hk' w) := by
+            rintro k₁ _ rfl ps₁ _ a w rfl h; exact h
+          exact aux_tr _ _ hk _ _ _ _ hps_eq hp1
+        exact ⟨k, ps, a₁, a₂, castWord5 hk ((cc₁.jwL i₁).par e₁), (cc₂.jwL i₂).par e₂, hp1_tr, hp2, hsp⟩
 
 /-- Symmetric helper on the right side (`side = true`). -/
 lemma CopyChoice.sep_of_joint_ne_right {σ₁ supW₁ σ₂ supW₂} {sc : sys.SingleCopySched}
@@ -734,8 +899,8 @@ lemma CopyChoice.sep_of_joint_ne_right {σ₁ supW₁ σ₂ supW₂} {sc : sys.S
     (hpol : ((sys.altT' cc₁.z).get i₁).1 = ((sys.altT' cc₂.z).get i₂).1)
     (hne : ¬ HEq (cc₁.jwR i₁) (cc₂.jwR i₂)) :
     PWSeparated cc₁.word cc₂.word ∨ CopyParSeparated cc₁ cc₂ := by
-  have hinst₁ := hm₁.2.2 i₁
-  have hinst₂ := hm₂.2.2 i₂
+  have hinst₁ := hm₁.2.2.2 i₁
+  have hinst₂ := hm₂.2.2.2 i₂
   have hpol1 := sys.rightReqCalls_pol cc₁.rR _ (List.get_mem _ (i₁.cast cc₁.len_reqR.symm))
   have hpol2 := sys.rightReqCalls_pol cc₂.rR _ (List.get_mem _ (i₂.cast cc₂.len_reqR.symm))
   have hg1 : ((sys.rightReqCalls cc₁.rR).get (i₁.cast cc₁.len_reqR.symm)).2.1 = ((sys.altT' cc₁.z).get i₁).1 :=
@@ -789,25 +954,43 @@ lemma CopyChoice.sep_of_joint_ne_right {σ₁ supW₁ σ₂ supW₂} {sc : sys.S
     exact ⟨c, a, b, mergePWList_eq_of_mem cc₁.right_pieces_pw hm1 ha,
            mergePWList_eq_of_mem cc₂.right_pieces_pw hm2 hb, hna⟩
   · right
-    let k := (sys.reqParPools ((sys.altT' cc₂.z).get i₂).1 (sys.altReqR cc₂.z i₂).1).get e₂
-    let eFin3 : Fin 3 := ⟨e₂.val, lt_of_lt_of_le e₂.isLt (sys.reqParPools_len _ _)⟩
-    let ps : ParSlot := (true, ((sys.rightReqCalls cc₂.rR).get (i₂.cast cc₂.len_reqR.symm)).1,
-      ((sys.altT' cc₂.z).get i₂).1, eFin3)
-    have hp1 := cc₁.parEntry_right_eq i₁ e₁
-    have hp2 := cc₂.parEntry_right_eq i₂ e₂
-    have heFin : (⟨e₁.val, lt_of_lt_of_le e₁.isLt (sys.reqParPools_len _ _)⟩ : Fin 3) = eFin3 :=
-      Fin.ext heval
-    have hps_eq : (true, ((sys.rightReqCalls cc₁.rR).get (i₁.cast cc₁.len_reqR.symm)).1,
-        ((sys.altT' cc₁.z).get i₁).1,
-        (⟨e₁.val, lt_of_lt_of_le e₁.isLt (sys.reqParPools_len _ _)⟩ : Fin 3)) = ps :=
-      Prod.ext rfl (Prod.ext hslot (Prod.ext hpol heFin))
-    have hp1_tr : cc₁.parEntry k ps = some ((sys.altReqR cc₁.z i₁).2 e₁, castWord5 hk ((cc₁.jwR i₁).par e₁)) := by
-      have aux_tr : ∀ (k₁ k₂ : Pool) (hk' : k₁ = k₂) (ps₁ ps₂ : ParSlot) (a : Role) (w : Word5 (poolWidth k₁)),
-          ps₁ = ps₂ → cc₁.parEntry k₁ ps₁ = some (a, w) → cc₁.parEntry k₂ ps₂ = some (a, castWord5 hk' w) := by
-        rintro k₁ _ rfl ps₁ _ a w rfl h; exact h
-      exact aux_tr _ _ hk _ _ _ _ hps_eq hp1
-    exact ⟨k, ps, (sys.altReqR cc₁.z i₁).2 e₁, (sys.altReqR cc₂.z i₂).2 e₂,
-      castWord5 hk ((cc₁.jwR i₁).par e₁), (cc₂.jwR i₂).par e₂, hp1_tr, hp2, hpar hk⟩
+    have hsp := hpar hk
+    cases hr1 : (sys.altReqR cc₁.z i₁).2 e₁ with
+    | none =>
+      exfalso
+      have hemp := sys.jointWords_parNone true _ _ _ _ (cc₁.hjwR i₁).1 e₁
+        ((congrFun (cc₁.hjwR i₁).2.2 e₁).trans hr1)
+      rw [hemp, castWord5_emptyPW] at hsp
+      exact not_pwSeparated_emptyPW_left _ hsp
+    | some a₁ =>
+      cases hr2 : (sys.altReqR cc₂.z i₂).2 e₂ with
+      | none =>
+        exfalso
+        have hemp := sys.jointWords_parNone true _ _ _ _ (cc₂.hjwR i₂).1 e₂
+          ((congrFun (cc₂.hjwR i₂).2.2 e₂).trans hr2)
+        rw [hemp] at hsp
+        exact not_pwSeparated_emptyPW_right _ hsp
+      | some a₂ =>
+        let k := (sys.reqParPools ((sys.altT' cc₂.z).get i₂).1 (sys.altReqR cc₂.z i₂).1).get e₂
+        let eFin3 : Fin 3 := ⟨e₂.val, lt_of_lt_of_le e₂.isLt (sys.reqParPools_len _ _)⟩
+        let ps : ParSlot := (true, ((sys.rightReqCalls cc₂.rR).get (i₂.cast cc₂.len_reqR.symm)).1,
+          ((sys.altT' cc₂.z).get i₂).1, eFin3)
+        have hp1 := cc₁.parEntry_right_eq i₁ e₁
+        have hp2 := cc₂.parEntry_right_eq i₂ e₂
+        rw [hr1] at hp1; rw [hr2] at hp2
+        simp only [Option.map_some] at hp1 hp2
+        have heFin : (⟨e₁.val, lt_of_lt_of_le e₁.isLt (sys.reqParPools_len _ _)⟩ : Fin 3) = eFin3 :=
+          Fin.ext heval
+        have hps_eq : (true, ((sys.rightReqCalls cc₁.rR).get (i₁.cast cc₁.len_reqR.symm)).1,
+            ((sys.altT' cc₁.z).get i₁).1,
+            (⟨e₁.val, lt_of_lt_of_le e₁.isLt (sys.reqParPools_len _ _)⟩ : Fin 3)) = ps :=
+          Prod.ext rfl (Prod.ext hslot (Prod.ext hpol heFin))
+        have hp1_tr : cc₁.parEntry k ps = some (a₁, castWord5 hk ((cc₁.jwR i₁).par e₁)) := by
+          have aux_tr : ∀ (k₁ k₂ : Pool) (hk' : k₁ = k₂) (ps₁ ps₂ : ParSlot) (a : Role) (w : Word5 (poolWidth k₁)),
+              ps₁ = ps₂ → cc₁.parEntry k₁ ps₁ = some (a, w) → cc₁.parEntry k₂ ps₂ = some (a, castWord5 hk' w) := by
+            rintro k₁ _ rfl ps₁ _ a w rfl h; exact h
+          exact aux_tr _ _ hk _ _ _ _ hps_eq hp1
+        exact ⟨k, ps, a₁, a₂, castWord5 hk ((cc₁.jwR i₁).par e₁), (cc₂.jwR i₂).par e₂, hp1_tr, hp2, hsp⟩
 
 /-- Rule out any left or right request witness when `cc₁, cc₂` match the same schedule `sc`
     and do not separate locally or in parent entries. -/
@@ -840,8 +1023,8 @@ lemma CopyChoice.no_reqWitness_left {σ₁ supW₁ σ₂ supW₂} {sc : sys.Sing
     have hk2 := (cc₂.hjwL i₂).2.1
     rw [hslot₁, hc₁] at hk1
     rw [hslot₂, hc₂] at hk2
-    have hinst := hm₁.2.1 i₁
-    have hinst2 := hm₂.2.1 i₂
+    have hinst := hm₁.2.2.1 i₁
+    have hinst2 := hm₂.2.2.1 i₂
     have heq_k : sys.jointKind false s (cc₁.jwL i₁) = sys.jointKind false s (cc₂.jwL i₂) := by
       have aux : ∀ (gA gB : Pol) (instA : sys.ReqInstr gA) (instB : sys.ReqInstr gB)
           (wA : JointWord (sys.reqParPools gA instA)) (wB : JointWord (sys.reqParPools gB instB)),
@@ -905,8 +1088,8 @@ lemma CopyChoice.no_reqWitness_right {σ₁ supW₁ σ₂ supW₂} {sc : sys.Sin
     have hk2 := (cc₂.hjwR i₂).2.1
     rw [hslot₁, hc₁] at hk1
     rw [hslot₂, hc₂] at hk2
-    have hinst := hm₁.2.2 i₁
-    have hinst2 := hm₂.2.2 i₂
+    have hinst := hm₁.2.2.2 i₁
+    have hinst2 := hm₂.2.2.2 i₂
     have heq_k : sys.jointKind true s (cc₁.jwR i₁) = sys.jointKind true s (cc₂.jwR i₂) := by
       have aux : ∀ (gA gB : Pol) (instA : sys.ReqInstr gA) (instB : sys.ReqInstr gB)
           (wA : JointWord (sys.reqParPools gA instA)) (wB : JointWord (sys.reqParPools gB instB)),
@@ -1006,7 +1189,9 @@ lemma CopyChoice.eq_rows_or_supplyWitness {σ₁ supW₁ σ₂ supW₂} {sc : sy
        blockEdge (leftBlock (sys.altBp cc₁.z)) (leftBlock (sys.altBp cc₂.z)) = true)),
       HasSupplyWitness (sys.leftSupMarks cc₁.rL) (sys.leftSupMarks cc₂.rL) := by
     intro hcond
-    rcases sys.left_comparison cc₁.rL cc₂.rL hcond with hreq | hsup | hfix
+    have hmc : modeCompatible (sys.leftModeCond cc₁.rL) (sys.leftModeCond cc₂.rL) :=
+      modeCompatible_of_modeMatches hm₁.1 hm₂.1
+    rcases sys.left_comparison cc₁.rL cc₂.rL ⟨hcond.1, hcond.2, hmc⟩ with hreq | hsup | hfix
     · exact False.elim (cc₁.no_reqWitness_left cc₂ hm₁ hm₂ hnl hnp hreq)
     · exact hsup
     · exfalso
@@ -1016,11 +1201,11 @@ lemma CopyChoice.eq_rows_or_supplyWitness {σ₁ supW₁ σ₂ supW₂} {sc : sy
         fun idx => ((sigToList σ₁).get (idx.cast cc₁.len_sup)).1
       let sp₂ : Fin (sys.leftSupMarks cc₂.rL).length → Pool :=
         fun idx => ((sigToList σ₂).get (idx.cast cc₂.len_sup)).1
-      have hsw₁ : ∀ idx, poolWidth (sp₁ idx) = sys.supPolWidth ((sys.leftSupMarks cc₁.rL).get idx).2.1 := by
+      have hsw₁ : ∀ idx, poolWidth (sp₁ idx) = sys.supSrcWidth ((sys.leftSupMarks cc₁.rL).get idx).2.1 := by
         intro idx; have hw := cc₁.hsupW (idx.cast cc₁.len_sup)
         have hcast : ((idx.cast cc₁.len_sup).cast cc₁.len_sup.symm) = idx := by ext; rfl
         simpa [sp₁, hcast] using hw
-      have hsw₂ : ∀ idx, poolWidth (sp₂ idx) = sys.supPolWidth ((sys.leftSupMarks cc₂.rL).get idx).2.1 := by
+      have hsw₂ : ∀ idx, poolWidth (sp₂ idx) = sys.supSrcWidth ((sys.leftSupMarks cc₂.rL).get idx).2.1 := by
         intro idx; have hw := cc₂.hsupW (idx.cast cc₂.len_sup)
         have hcast : ((idx.cast cc₂.len_sup).cast cc₂.len_sup.symm) = idx := by ext; rfl
         simpa [sp₂, hcast] using hw
@@ -1132,7 +1317,7 @@ theorem CopyChoice.first_sup_agree {σ₁ supW₁ σ₂ supW₂} {sc : sys.Singl
   have hpool : ∀ {σ supW} (cc : sys.CopyChoice σ supW) (_hm : cc.matchesSched sc),
       firstSigPool σ =
         ((sys.leftSupMarks cc.rL)[0]?.map fun t => (t.1, t.2.1)).map fun p =>
-          if h : sys.isSupPol p.2 = true then sc.sup p.1 ⟨p.2, h⟩ else ⟨0, by omega⟩ := by
+          sys.supSrcPool sc p.1 p.2 := by
     intro σ supW cc hm
     have hlen := cc.len_sup
     cases σ with
@@ -1143,18 +1328,14 @@ theorem CopyChoice.first_sup_agree {σ₁ supW₁ σ₂ supW₂} {sc : sys.Singl
       rcases pair with ⟨⟨k, a⟩, rest⟩
       have hpos : 0 < (sys.leftSupMarks cc.rL).length := by
         cases rest <;> simp [sigToList] at hlen <;> omega
-      have hm0 := hm.1 ⟨0, hpos⟩
-      dsimp only at hm0
-      have hpol := (sys.leftSupMarks_pol cc.rL _ (List.get_mem _ ⟨0, hpos⟩)).1
+      have hm0 := cc.matchesSched_supSrcPool hm ⟨0, hpos⟩
       have hget : (sys.leftSupMarks cc.rL)[0]? = some ((sys.leftSupMarks cc.rL).get ⟨0, hpos⟩) := by
         simp [hpos]
       have hk_eq : ((sigToList (some ((k, a), rest))).get ((⟨0, hpos⟩ : Fin _).cast hlen)).1 = k := by
         cases rest <;> rfl
       rw [hget]
       simp only [Option.map_some, firstSigPool, Option.some.injEq]
-      split
-      · exact (hm0.trans hk_eq).symm
-      · next hno => exact absurd hpol hno
+      exact (hm0.trans hk_eq).symm
   rw [hpool cc₁ hm₁, hpool cc₂ hm₂, hloc]
 
 /-- **Copy Alignment Lemma 2**: Once first supply types agree (`firstSigTyp σ₁ = firstSigTyp σ₂`),
@@ -1210,7 +1391,7 @@ theorem CopyChoice.second_sup_agree {σ₁ supW₁ σ₂ supW₂} {sc : sys.Sing
   have hpool : ∀ {σ supW} (cc : sys.CopyChoice σ supW) (_hm : cc.matchesSched sc),
       secondSigPool σ =
         ((sys.leftSupMarks cc.rL)[1]?.map fun t => (t.1, t.2.1)).map fun p =>
-          if h : sys.isSupPol p.2 = true then sc.sup p.1 ⟨p.2, h⟩ else ⟨0, by omega⟩ := by
+          sys.supSrcPool sc p.1 p.2 := by
     intro σ supW cc hm
     have hlen := cc.len_sup
     cases σ with
@@ -1227,17 +1408,13 @@ theorem CopyChoice.second_sup_agree {σ₁ supW₁ σ₂ supW₂} {sc : sys.Sing
         rcases s2 with ⟨k2, a2⟩
         have hpos : 1 < (sys.leftSupMarks cc.rL).length := by
           simp [sigToList] at hlen; omega
-        have hm1 := hm.1 ⟨1, hpos⟩
-        dsimp only at hm1
-        have hpol := (sys.leftSupMarks_pol cc.rL _ (List.get_mem _ ⟨1, hpos⟩)).1
+        have hm1 := cc.matchesSched_supSrcPool hm ⟨1, hpos⟩
         have hget : (sys.leftSupMarks cc.rL)[1]? = some ((sys.leftSupMarks cc.rL).get ⟨1, hpos⟩) := by
           simp [hpos]
         have hk_eq : ((sigToList (some (s1, some (k2, a2)))).get ((⟨1, hpos⟩ : Fin _).cast hlen)).1 = k2 := rfl
         rw [hget]
         simp only [Option.map_some, secondSigPool, Option.some.injEq]
-        split
-        · exact (hm1.trans hk_eq).symm
-        · next hno => exact absurd hpol hno
+        exact (hm1.trans hk_eq).symm
   rw [hpool cc₁ hm₁, hpool cc₂ hm₂, hloc]
 
 private lemma supTag0_eq_of_loc_eq {σ : Sig18} {supW : sys.SupWords σ}
@@ -1318,17 +1495,24 @@ theorem CopyChoice.eq_of_sup_eq {σ : Sig18} {supW : sys.SupWords σ} {sc : sys.
   have h1 := supTag1_eq_of_loc_eq cc₁ cc₂ hsec_loc
   have hno_sup := not_supplyWitness_of_eq_prefix (sys.leftSupMarks_len cc₁.rL) (sys.leftSupMarks_len cc₂.rL) h0 h1
   rcases cc₁.eq_rows_or_supplyWitness cc₂ hm₁ hm₂ hnl hnp with ⟨hbp, hrL_h, hrR_h⟩ | hwit
-  · -- Now rows `(bp, rL, rR)` agree! Deduce `S, T, T'` agree, then `jwL, jwR` agree, then `z` agrees, then `remL, remR` agree!
-    have hS : sys.altS cc₁.z = sys.altS cc₂.z := by
+  · -- Now rows `(bp, rL, rR)` agree! Deduce `MC, S, T, T'` agree, then `jwL, jwR` agree, then `z` agrees, then `remL, remR` agree!
+    have hMC : sys.altMC cc₁.z = sys.altMC cc₂.z := by
       have h1 := (Finset.mem_filter.mp cc₁.hrL).2.1
       have h2 := (Finset.mem_filter.mp cc₂.hrL).2.1
+      have aux : ∀ (i₁ i₂ : Fin 5) (r₁ : sys.LeftRow i₁) (r₂ : sys.LeftRow i₂),
+          i₁ = i₂ → HEq r₁ r₂ → sys.leftModeCond r₁ = sys.leftModeCond r₂ := by
+        rintro i _ r₁ r₂ rfl h; cases eq_of_heq h; rfl
+      rw [← h1, ← h2, aux _ _ _ _ (congrArg leftBlock hbp) hrL_h]
+    have hS : sys.altS cc₁.z = sys.altS cc₂.z := by
+      have h1 := (Finset.mem_filter.mp cc₁.hrL).2.2.1
+      have h2 := (Finset.mem_filter.mp cc₂.hrL).2.2.1
       have aux : ∀ (i₁ i₂ : Fin 5) (r₁ : sys.LeftRow i₁) (r₂ : sys.LeftRow i₂),
           i₁ = i₂ → HEq r₁ r₂ → sys.leftSupMarks r₁ = sys.leftSupMarks r₂ := by
         rintro i _ r₁ r₂ rfl h; cases eq_of_heq h; rfl
       rw [← h1, ← h2, aux _ _ _ _ (congrArg leftBlock hbp) hrL_h]
     have hT : sys.altT cc₁.z = sys.altT cc₂.z := by
-      have h1 := (Finset.mem_filter.mp cc₁.hrL).2.2
-      have h2 := (Finset.mem_filter.mp cc₂.hrL).2.2
+      have h1 := (Finset.mem_filter.mp cc₁.hrL).2.2.2
+      have h2 := (Finset.mem_filter.mp cc₂.hrL).2.2.2
       have aux : ∀ (i₁ i₂ : Fin 5) (r₁ : sys.LeftRow i₁) (r₂ : sys.LeftRow i₂),
           i₁ = i₂ → HEq r₁ r₂ → sys.leftReqCalls r₁ = sys.leftReqCalls r₂ := by
         rintro i _ r₁ r₂ rfl h; cases eq_of_heq h; rfl
@@ -1364,8 +1548,8 @@ theorem CopyChoice.eq_of_sup_eq {σ : Sig18} {supW : sys.SupWords σ} {sc : sys.
         · exact hnp hp
       refine ⟨hjw, ?_⟩
       -- Both instruction (from sc) and parRoles (from jointParRoles of equal jw) agree!
-      have hinst1 := hm₁.2.1 i₁
-      have hinst2 := hm₂.2.1 i₂
+      have hinst1 := hm₁.2.2.1 i₁
+      have hinst2 := hm₂.2.2.1 i₂
       have hinst : HEq (sys.altReqL cc₁.z i₁).1 (sys.altReqL cc₂.z i₂).1 := by
         have hpol_c1 := sys.leftReqCalls_pol cc₁.rL _ (List.get_mem _ (i₁.cast cc₁.len_reqL.symm))
         have hpol_c2 := sys.leftReqCalls_pol cc₂.rL _ (List.get_mem _ (i₂.cast cc₂.len_reqL.symm))
@@ -1387,8 +1571,8 @@ theorem CopyChoice.eq_of_sup_eq {σ : Sig18} {supW : sys.SupWords σ} {sc : sys.
       have hpr1 := (cc₁.hjwL i₁).2.2
       have hpr2 := (cc₂.hjwL i₂).2.2
       have aux : ∀ (s₁ s₂ : Slot) (gA gB : Pol)
-          (rA : Σ inst : sys.ReqInstr gA, Fin (sys.reqParPools gA inst).length → Role)
-          (rB : Σ inst : sys.ReqInstr gB, Fin (sys.reqParPools gB inst).length → Role)
+          (rA : Σ inst : sys.ReqInstr gA, Fin (sys.reqParPools gA inst).length → Option Role)
+          (rB : Σ inst : sys.ReqInstr gB, Fin (sys.reqParPools gB inst).length → Option Role)
           (wA : JointWord (sys.reqParPools gA rA.1)) (wB : JointWord (sys.reqParPools gB rB.1)),
           s₁ = s₂ → gA = gB → HEq rA.1 rB.1 → HEq wA wB →
           sys.jointParRoles false s₁ wA = rA.2 → sys.jointParRoles false s₂ wB = rB.2 →
@@ -1422,8 +1606,8 @@ theorem CopyChoice.eq_of_sup_eq {σ : Sig18} {supW : sys.SupWords σ} {sc : sys.
         · exact hnl hl
         · exact hnp hp
       refine ⟨hjw, ?_⟩
-      have hinst1 := hm₁.2.2 i₁
-      have hinst2 := hm₂.2.2 i₂
+      have hinst1 := hm₁.2.2.2 i₁
+      have hinst2 := hm₂.2.2.2 i₂
       have hinst : HEq (sys.altReqR cc₁.z i₁).1 (sys.altReqR cc₂.z i₂).1 := by
         have hpol_c1 := sys.rightReqCalls_pol cc₁.rR _ (List.get_mem _ (i₁.cast cc₁.len_reqR.symm))
         have hpol_c2 := sys.rightReqCalls_pol cc₂.rR _ (List.get_mem _ (i₂.cast cc₂.len_reqR.symm))
@@ -1445,8 +1629,8 @@ theorem CopyChoice.eq_of_sup_eq {σ : Sig18} {supW : sys.SupWords σ} {sc : sys.
       have hpr1 := (cc₁.hjwR i₁).2.2
       have hpr2 := (cc₂.hjwR i₂).2.2
       have aux : ∀ (s₁ s₂ : Slot) (gA gB : Pol)
-          (rA : Σ inst : sys.ReqInstr gA, Fin (sys.reqParPools gA inst).length → Role)
-          (rB : Σ inst : sys.ReqInstr gB, Fin (sys.reqParPools gB inst).length → Role)
+          (rA : Σ inst : sys.ReqInstr gA, Fin (sys.reqParPools gA inst).length → Option Role)
+          (rB : Σ inst : sys.ReqInstr gB, Fin (sys.reqParPools gB inst).length → Option Role)
           (wA : JointWord (sys.reqParPools gA rA.1)) (wB : JointWord (sys.reqParPools gB rB.1)),
           s₁ = s₂ → gA = gB → HEq rA.1 rB.1 → HEq wA wB →
           sys.jointParRoles true s₁ wA = rA.2 → sys.jointParRoles true s₂ wB = rB.2 →
@@ -1458,17 +1642,17 @@ theorem CopyChoice.eq_of_sup_eq {σ : Sig18} {supW : sys.SupWords σ} {sc : sys.
         subst this; rfl
       exact aux _ _ _ _ _ _ _ _ hslot hpol hinst hjw hpr1 hpr2
     have hz : cc₁.z = cc₂.z := by
-      apply sys.alt_ext cc₁.z cc₂.z hbp hS hT hT'
+      apply sys.alt_ext cc₁.z cc₂.z hbp hMC hS hT hT'
       · have aux : ∀ (l₁ l₂ : List (Pol × Fin 3))
-            (f₁ : ∀ i : Fin l₁.length, Σ inst : sys.ReqInstr (l₁.get i).1, Fin (sys.reqParPools (l₁.get i).1 inst).length → Role)
-            (f₂ : ∀ i : Fin l₂.length, Σ inst : sys.ReqInstr (l₂.get i).1, Fin (sys.reqParPools (l₂.get i).1 inst).length → Role),
+            (f₁ : ∀ i : Fin l₁.length, Σ inst : sys.ReqInstr (l₁.get i).1, Fin (sys.reqParPools (l₁.get i).1 inst).length → Option Role)
+            (f₂ : ∀ i : Fin l₂.length, Σ inst : sys.ReqInstr (l₂.get i).1, Fin (sys.reqParPools (l₂.get i).1 inst).length → Option Role),
             l₁ = l₂ → (∀ i₁ i₂, i₁.val = i₂.val → HEq (f₁ i₁) (f₂ i₂)) → HEq f₁ f₂ := by
           rintro l _ f₁ f₂ rfl hf
           apply heq_of_eq; funext i; exact eq_of_heq (hf i i rfl)
         exact aux _ _ _ _ hT (fun i₁ i₂ hv => (hreqL_eq i₁ i₂ hv).2)
       · have aux : ∀ (l₁ l₂ : List (Pol × Fin 3))
-            (f₁ : ∀ i : Fin l₁.length, Σ inst : sys.ReqInstr (l₁.get i).1, Fin (sys.reqParPools (l₁.get i).1 inst).length → Role)
-            (f₂ : ∀ i : Fin l₂.length, Σ inst : sys.ReqInstr (l₂.get i).1, Fin (sys.reqParPools (l₂.get i).1 inst).length → Role),
+            (f₁ : ∀ i : Fin l₁.length, Σ inst : sys.ReqInstr (l₁.get i).1, Fin (sys.reqParPools (l₁.get i).1 inst).length → Option Role)
+            (f₂ : ∀ i : Fin l₂.length, Σ inst : sys.ReqInstr (l₂.get i).1, Fin (sys.reqParPools (l₂.get i).1 inst).length → Option Role),
             l₁ = l₂ → (∀ i₁ i₂, i₁.val = i₂.val → HEq (f₁ i₁) (f₂ i₂)) → HEq f₁ f₂ := by
           rintro l _ f₁ f₂ rfl hf
           apply heq_of_eq; funext i; exact eq_of_heq (hf i i rfl)

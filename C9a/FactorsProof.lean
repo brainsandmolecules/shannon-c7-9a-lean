@@ -1,7 +1,7 @@
 module
 
 public import C9a.FactorsData
-public import C9a.DAGData
+public import C9a.PolyEval
 
 @[expose] public section
 
@@ -66,11 +66,6 @@ private theorem factors_indep_1 : checkFactorsSlice 21 42 = true := by decide +k
 private theorem factors_indep_2 : checkFactorsSlice 42 62 = true := by decide +kernel
 private theorem factors_indep_3 : checkFactorsSlice 62 82 = true := by decide +kernel
 
-private theorem dagLeaves_indep_0 :
-    (List.range 9).all (fun i => checkLeafIndep (DAGData.allLeaves[i]!)) = true := by decide +kernel
-private theorem dagLeaves_indep_1 :
-    (List.range 9).all (fun i => checkLeafIndep (DAGData.allLeaves[9 + i]!)) = true := by decide +kernel
-
 theorem allFactors_indep (i : Fin 82) : IsIndepSet5 (allFactors[i.val]!) := by
   have hchk : checkLeafIndep (allFactors[i.val]!) = true := by
     by_cases h1 : i.val < 21
@@ -84,14 +79,6 @@ theorem allFactors_indep (i : Fin 82) : IsIndepSet5 (allFactors[i.val]!) := by
           simpa [show 42 + (i.val - 42) = i.val by omega] using this
         · have := List.all_eq_true.mp factors_indep_3 (i.val - 62) (List.mem_range.mpr (by omega))
           simpa [show 62 + (i.val - 62) = i.val by omega] using this
-  exact checkLeafIndep_sound hchk
-
-theorem allDagLeaves_indep (i : Fin 18) : IsIndepSet5 (DAGData.allLeaves[i.val]!) := by
-  have hchk : checkLeafIndep (DAGData.allLeaves[i.val]!) = true := by
-    by_cases h1 : i.val < 9
-    · exact List.all_eq_true.mp dagLeaves_indep_0 i.val (List.mem_range.mpr h1)
-    · have := List.all_eq_true.mp dagLeaves_indep_1 (i.val - 9) (List.mem_range.mpr (by omega))
-      simpa [show 9 + (i.val - 9) = i.val by omega] using this
   exact checkLeafIndep_sound hchk
 
 /-- Fast O(1) separation check using precomputed `buildNhdMask` and `buildMask`! -/
@@ -177,13 +164,9 @@ theorem factorSepBool_sound {i j : ℕ} (h : factorSepBool i j = true) :
   rw [hmask] at hslice
   exact leavesSeparated_of_nhd_disjoint (allFactors_indep ⟨j, hj⟩).2.1 hslice
 
-/-- Verify `factorHist4` and `dagLeafHist4` match `computeHist4` directly inside the kernel. -/
+/-- Verify `factorHist4` matches `computeHist4` directly inside the kernel. -/
 private theorem factorHist4_ok :
     (List.range 82).all (fun i => computeHist4 (allFactors[i]!) == factorHist4[i]!) = true := by
-  decide +kernel
-
-private theorem dagLeafHist4_ok :
-    (List.range 18).all (fun i => computeHist4 (DAGData.allLeaves[i]!) == dagLeafHist4[i]!) = true := by
   decide +kernel
 
 /-! ## Bridging Verified 5D Factors & Leaves to `CodedBlock seedEven seedOdd 1` -/
@@ -405,14 +388,5 @@ lemma factorBlock_sep {i j : Fin 82} (h : factorSepBool i.val j.val = true) :
   rcases hv with ⟨y, hy, rfl⟩
   rw [pwSeparated_word5Of1_iff, adj5_rot5Nat]
   exact hsep x hx y hy
-
-/-- Rotated `CodedBlock` for each of the 18 refinement DAG leaves. -/
-noncomputable def dagLeafBlock (i : Fin 18) : CodedBlock seedEven seedOdd 1 :=
-  codedBlockOfRot5 (allDagLeaves_indep i)
-
-lemma dagLeafBlock_hist_eq (i : Fin 18) :
-    (dagLeafBlock i).hist = hist4OfCounts (dagLeafHist4[i.val]!) := by
-  have h := beq_iff_eq.mp (List.all_eq_true.mp dagLeafHist4_ok i.val (List.mem_range.mpr i.isLt))
-  simp [dagLeafBlock, codedBlockOfRot5, h]
 
 end C9aShannon.Factors

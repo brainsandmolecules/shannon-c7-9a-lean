@@ -405,7 +405,7 @@ lemma subtreeExpectedWt_pos (hL : 0 < L) (hR : 0 < R) (hkN : 0 < kN) :
         (((batchW sys L R kN rem + 1 : ℝ) ^ sys.activeSigs.card) *
           ∏ k : Pool, (Real.exp 1 * (1 + (batchMult L R kN rem * sys.toBilateralSystem.B_pool k : ℝ) /
             (mStep sys L R kN rem : ℝ))) ^ (mStep sys L R kN rem)) ^ L *
-        ((19 : ℝ) * sys.t ^ 45) ^ (batchW sys L R kN rem) := by
+        ((37 : ℝ) * sys.t ^ 45) ^ (batchW sys L R kN rem) := by
       apply mul_pos (mul_pos (by positivity) (pow_pos (mul_pos (by positivity) hsc_pos) _))
       exact pow_pos (mul_pos (by norm_num) (pow_pos ht_pos 45)) _
     have hmul_pos := lt_of_lt_of_le hrhs_pos hint
@@ -417,7 +417,7 @@ lemma spareCost_le (hL : 0 < L) (hR : 0 < R) (hkN : 0 < kN) (rem : ℕ) :
     (∏ k : Pool,
       (Real.exp 1 * (1 + (batchMult L R kN rem * sys.toBilateralSystem.B_pool k : ℝ) /
         (mStep sys L R kN rem : ℝ))) ^ (mStep sys L R kN rem)) ≤
-    (Real.exp 1 * (1 + (R : ℝ))) ^ (18 * mStep sys L R kN rem) := by
+    (Real.exp 1 * (1 + (R : ℝ))) ^ (36 * mStep sys L R kN rem) := by
   have hm_pos : 0 < multAt L R kN rem := multAt_pos L R kN hL hR hkN rem
   have hm_step_pos : (0 : ℝ) < (mStep sys L R kN rem : ℝ) := Nat.cast_pos.mpr (mStep_pos sys L R kN hL hR hkN rem)
   have hterm : ∀ k : Pool,
@@ -454,17 +454,17 @@ lemma spareCost_le (hL : 0 < L) (hR : 0 < R) (hkN : 0 < kN) (rem : ℕ) :
         (pow_nonneg (mul_nonneg (Real.exp_pos 1).le (by positivity)) _)
   have hprod_le := hprod_le_set Finset.univ
   refine le_trans hprod_le (le_of_eq ?_)
-  rw [Finset.prod_const, Finset.card_univ, Fintype.card_fin, ← pow_mul, mul_comm (mStep sys L R kN rem) 18]
+  rw [Finset.prod_const, Finset.card_univ, Fintype.card_fin, ← pow_mul, mul_comm (mStep sys L R kN rem) 36]
 
 /-- Per-copy log-weight step inequality for `a(rem) = log (E(rem)) / n(rem)`:
-    `a(rem + 1) ≥ a(rem) + log ρ - (J + |activeSigs|) * 2 / √kN - 186624 / √R - log (19 * t^45) / L`! -/
+    `a(rem + 1) ≥ a(rem) + log ρ - (J + |activeSigs|) * 2 / √kN - 373248 / √R - log (37 * t^45) / L`! -/
 lemma log_expected_step (hL : 0 < L) (hR : 0 < R) (hkN : 0 < kN) (rem : ℕ) :
     let E (m : ℕ) := subtreeExpectedWt sys L R kN (treeFamily sys L R kN hL hR hkN m)
     Real.log (E (rem + 1)) / (nCopy sys L R kN (rem + 1) : ℝ) ≥
     Real.log (E rem) / (nCopy sys L R kN rem : ℝ) + Real.log sys.ρ -
       ((sys.toBilateralSystem.totalAlts + sys.activeSigs.card : ℝ) * (2 / Real.sqrt (kN : ℝ)) +
-       (186624 : ℝ) / Real.sqrt (R : ℝ) +
-       Real.log (19 * sys.t ^ 45) / (L : ℝ)) := by
+       (373248 : ℝ) / Real.sqrt (R : ℝ) +
+       Real.log (37 * sys.t ^ 45) / (L : ℝ)) := by
   intro E
   let B := sys.toBilateralSystem
   let n := nCopy sys L R kN (rem + 1)
@@ -489,8 +489,8 @@ lemma log_expected_step (hL : 0 < L) (hR : 0 < R) (hkN : 0 < kN) (rem : ℕ) :
   have hbound :
       (E rem) ^ (F L R) * sys.ρ ^ n ≤
       ((n + 1 : ℝ) ^ B.totalAlts) *
-      (((W + 1 : ℝ) ^ sys.activeSigs.card) * (Real.exp 1 * (1 + (R : ℝ))) ^ (18 * mS)) ^ L *
-      ((19 : ℝ) * sys.t ^ 45) ^ W * E (rem + 1) := by
+      (((W + 1 : ℝ) ^ sys.activeSigs.card) * (Real.exp 1 * (1 + (R : ℝ))) ^ (36 * mS)) ^ L *
+      ((37 : ℝ) * sys.t ^ 45) ^ W * E (rem + 1) := by
     refine le_trans hint ?_
     apply mul_le_mul_of_nonneg_right _ hE1_pos.le
     apply mul_le_mul_of_nonneg_right _ (pow_nonneg (mul_nonneg (by norm_num) (pow_nonneg ht_pos.le 45)) _)
@@ -500,23 +500,23 @@ lemma log_expected_step (hL : 0 < L) (hR : 0 < R) (hkN : 0 < kN) (rem : ℕ) :
     · exact mul_le_mul_of_nonneg_left hsp (by positivity)
   have hlog := Real.log_le_log (mul_pos (pow_pos hE_pos _) (pow_pos hρ_pos _)) hbound
   -- Expand both sides of `hlog`:
-  have h19_pos : (0 : ℝ) < 19 * sys.t ^ 45 := mul_pos (by norm_num) (pow_pos ht_pos 45)
+  have h19_pos : (0 : ℝ) < 37 * sys.t ^ 45 := mul_pos (by norm_num) (pow_pos ht_pos 45)
   have hsp_base_pos : (0 : ℝ) < Real.exp 1 * (1 + (R : ℝ)) := mul_pos (Real.exp_pos 1) (by positivity)
   have hlhs_log : Real.log ((E rem) ^ (F L R) * sys.ρ ^ n) =
       (F L R : ℝ) * Real.log (E rem) + (n : ℝ) * Real.log sys.ρ := by
     rw [Real.log_mul (pow_pos hE_pos _).ne' (pow_pos hρ_pos _).ne', Real.log_pow, Real.log_pow]
   have hrhs_log :
       Real.log (((n + 1 : ℝ) ^ B.totalAlts) *
-        (((W + 1 : ℝ) ^ sys.activeSigs.card) * (Real.exp 1 * (1 + (R : ℝ))) ^ (18 * mS)) ^ L *
-        ((19 : ℝ) * sys.t ^ 45) ^ W * E (rem + 1)) =
+        (((W + 1 : ℝ) ^ sys.activeSigs.card) * (Real.exp 1 * (1 + (R : ℝ))) ^ (36 * mS)) ^ L *
+        ((37 : ℝ) * sys.t ^ 45) ^ W * E (rem + 1)) =
       (B.totalAlts : ℝ) * Real.log ((n : ℝ) + 1) +
       (L : ℝ) * ((sys.activeSigs.card : ℝ) * Real.log ((W : ℝ) + 1) +
-        ((18 * mS : ℕ) : ℝ) * Real.log (Real.exp 1 * (1 + (R : ℝ)))) +
-      (W : ℝ) * Real.log (19 * sys.t ^ 45) + Real.log (E (rem + 1)) := by
+        ((36 * mS : ℕ) : ℝ) * Real.log (Real.exp 1 * (1 + (R : ℝ)))) +
+      (W : ℝ) * Real.log (37 * sys.t ^ 45) + Real.log (E (rem + 1)) := by
     have hp1 : (0 : ℝ) < ((n + 1 : ℝ) ^ B.totalAlts) := by positivity
-    have hp2 : (0 : ℝ) < (((W + 1 : ℝ) ^ sys.activeSigs.card) * (Real.exp 1 * (1 + (R : ℝ))) ^ (18 * mS)) ^ L :=
+    have hp2 : (0 : ℝ) < (((W + 1 : ℝ) ^ sys.activeSigs.card) * (Real.exp 1 * (1 + (R : ℝ))) ^ (36 * mS)) ^ L :=
       pow_pos (mul_pos (by positivity) (pow_pos hsp_base_pos _)) _
-    have hp3 : (0 : ℝ) < ((19 : ℝ) * sys.t ^ 45) ^ W := pow_pos h19_pos _
+    have hp3 : (0 : ℝ) < ((37 : ℝ) * sys.t ^ 45) ^ W := pow_pos h19_pos _
     rw [Real.log_mul (mul_pos (mul_pos hp1 hp2) hp3).ne' hE1_pos.ne',
         Real.log_mul (mul_pos hp1 hp2).ne' hp3.ne',
         Real.log_mul hp1.ne' hp2.ne',
@@ -532,10 +532,10 @@ lemma log_expected_step (hL : 0 < L) (hR : 0 < R) (hkN : 0 < kN) (rem : ℕ) :
     have : nCopy sys L R kN (rem + 1) = F L R * nCopy sys L R kN rem := by
       simp only [nCopy, multAt, F, pow_succ]; ring
     exact_mod_cast this
-  have h18mS : ((L : ℝ) * ((18 * mS : ℕ) : ℝ)) / (n : ℝ) = (62208 : ℝ) / (R : ℝ) := by
-    have hEq : L * (18 * mS) * R = 62208 * n := by
+  have h18mS : ((L : ℝ) * ((36 * mS : ℕ) : ℝ)) / (n : ℝ) = (124416 : ℝ) / (R : ℝ) := by
+    have hEq : L * (36 * mS) * R = 124416 * n := by
       simp only [mS, mStep, n, nCopy, multAt, F, pow_succ]; ring
-    have hEqR : (L : ℝ) * ((18 * mS : ℕ) : ℝ) * (R : ℝ) = 62208 * (n : ℝ) := by exact_mod_cast hEq
+    have hEqR : (L : ℝ) * ((36 * mS : ℕ) : ℝ) * (R : ℝ) = 124416 * (n : ℝ) := by exact_mod_cast hEq
     rw [div_eq_div_iff hn_pos.ne' hR_pos.ne']; exact hEqR
   have hterm_E : ((F L R : ℝ) * Real.log (E rem)) / (n : ℝ) =
       Real.log (E rem) / (nCopy sys L R kN rem : ℝ) := by
@@ -545,10 +545,10 @@ lemma log_expected_step (hL : 0 < L) (hR : 0 < R) (hkN : 0 < kN) (rem : ℕ) :
   have hterm_W : ((L : ℝ) * ((sys.activeSigs.card : ℝ) * Real.log ((W : ℝ) + 1))) / (n : ℝ) =
       (sys.activeSigs.card : ℝ) * (Real.log ((W : ℝ) + 1) / (W : ℝ)) := by
     rw [hn_eq_LW]; field_simp [hL_pos.ne', hW_pos.ne']
-  have hterm_19 : ((W : ℝ) * Real.log (19 * sys.t ^ 45)) / (n : ℝ) =
-      Real.log (19 * sys.t ^ 45) / (L : ℝ) := by
+  have hterm_19 : ((W : ℝ) * Real.log (37 * sys.t ^ 45)) / (n : ℝ) =
+      Real.log (37 * sys.t ^ 45) / (L : ℝ) := by
     rw [hn_eq_LW]; field_simp [hL_pos.ne', hW_pos.ne']
-  -- Bound `log (n+1) / n ≤ 2 / √kN`, `log (W+1) / W ≤ 2 / √kN`, `62208 * log(e*(1+R)) / R ≤ 186624 / √R`!
+  -- Bound `log (n+1) / n ≤ 2 / √kN`, `log (W+1) / W ≤ 2 / √kN`, `124416 * log(e*(1+R)) / R ≤ 373248 / √R`!
   have hkN_le_n : kN ≤ n := by
     have h1 : 1 ≤ (F L R) ^ (rem + 1) * sys.Z :=
       Nat.mul_pos (pow_pos (Nat.mul_pos hL hR) _) sys.hZ_pos
@@ -569,10 +569,10 @@ lemma log_expected_step (hL : 0 < L) (hR : 0 < R) (hkN : 0 < kN) (rem : ℕ) :
     le_trans (log_add_one_div_le W (lt_of_lt_of_le hkN hkN_le_W))
       (div_le_div_of_nonneg_left (by norm_num) (Real.sqrt_pos.mpr hkN_pos)
         (Real.sqrt_le_sqrt (Nat.cast_le.mpr hkN_le_W)))
-  have hlog_R : (62208 : ℝ) * (Real.log (Real.exp 1 * (1 + (R : ℝ))) / (R : ℝ)) ≤
-      (186624 : ℝ) / Real.sqrt (R : ℝ) := by
+  have hlog_R : (124416 : ℝ) * (Real.log (Real.exp 1 * (1 + (R : ℝ))) / (R : ℝ)) ≤
+      (373248 : ℝ) / Real.sqrt (R : ℝ) := by
     have h := log_exp_one_add_div_le R hR
-    have hmul := mul_le_mul_of_nonneg_left h (by norm_num : (0 : ℝ) ≤ 62208)
+    have hmul := mul_le_mul_of_nonneg_left h (by norm_num : (0 : ℝ) ≤ 124416)
     refine le_trans hmul (le_of_eq ?_)
     ring
   have hJ_le : ((B.totalAlts : ℝ) * Real.log ((n : ℝ) + 1)) / (n : ℝ) ≤
@@ -581,16 +581,16 @@ lemma log_expected_step (hL : 0 < L) (hR : 0 < R) (hkN : 0 < kN) (rem : ℕ) :
   have hA_le : (sys.activeSigs.card : ℝ) * (Real.log ((W : ℝ) + 1) / (W : ℝ)) ≤
       (sys.activeSigs.card : ℝ) * (2 / Real.sqrt (kN : ℝ)) :=
     mul_le_mul_of_nonneg_left hlog_W (Nat.cast_nonneg _)
-  have hsp_eq : ((L : ℝ) * (((18 * mS : ℕ) : ℝ) * Real.log (Real.exp 1 * (1 + (R : ℝ))))) / (n : ℝ) =
-      (62208 : ℝ) * (Real.log (Real.exp 1 * (1 + (R : ℝ))) / (R : ℝ)) := by
+  have hsp_eq : ((L : ℝ) * (((36 * mS : ℕ) : ℝ) * Real.log (Real.exp 1 * (1 + (R : ℝ))))) / (n : ℝ) =
+      (124416 : ℝ) * (Real.log (Real.exp 1 * (1 + (R : ℝ))) / (R : ℝ)) := by
     rw [← mul_assoc, mul_div_right_comm, h18mS]; ring
   -- Assemble the divided log inequality:
   have hdiv_exp :
       Real.log (E rem) / (nCopy sys L R kN rem : ℝ) + Real.log sys.ρ ≤
       ((B.totalAlts : ℝ) * Real.log ((n : ℝ) + 1)) / (n : ℝ) +
       (sys.activeSigs.card : ℝ) * (Real.log ((W : ℝ) + 1) / (W : ℝ)) +
-      (62208 : ℝ) * (Real.log (Real.exp 1 * (1 + (R : ℝ))) / (R : ℝ)) +
-      Real.log (19 * sys.t ^ 45) / (L : ℝ) +
+      (124416 : ℝ) * (Real.log (Real.exp 1 * (1 + (R : ℝ))) / (R : ℝ)) +
+      Real.log (37 * sys.t ^ 45) / (L : ℝ) +
       Real.log (E (rem + 1)) / (n : ℝ) := by
     have hl : ((F L R : ℝ) * Real.log (E rem) + (n : ℝ) * Real.log sys.ρ) / (n : ℝ) =
         Real.log (E rem) / (nCopy sys L R kN rem : ℝ) + Real.log sys.ρ := by
@@ -598,12 +598,12 @@ lemma log_expected_step (hL : 0 < L) (hR : 0 < R) (hkN : 0 < kN) (rem : ℕ) :
     have hr :
         ((B.totalAlts : ℝ) * Real.log ((n : ℝ) + 1) +
           (L : ℝ) * ((sys.activeSigs.card : ℝ) * Real.log ((W : ℝ) + 1) +
-            ((18 * mS : ℕ) : ℝ) * Real.log (Real.exp 1 * (1 + (R : ℝ)))) +
-          (W : ℝ) * Real.log (19 * sys.t ^ 45) + Real.log (E (rem + 1))) / (n : ℝ) =
+            ((36 * mS : ℕ) : ℝ) * Real.log (Real.exp 1 * (1 + (R : ℝ)))) +
+          (W : ℝ) * Real.log (37 * sys.t ^ 45) + Real.log (E (rem + 1))) / (n : ℝ) =
         ((B.totalAlts : ℝ) * Real.log ((n : ℝ) + 1)) / (n : ℝ) +
         (sys.activeSigs.card : ℝ) * (Real.log ((W : ℝ) + 1) / (W : ℝ)) +
-        (62208 : ℝ) * (Real.log (Real.exp 1 * (1 + (R : ℝ))) / (R : ℝ)) +
-        Real.log (19 * sys.t ^ 45) / (L : ℝ) +
+        (124416 : ℝ) * (Real.log (Real.exp 1 * (1 + (R : ℝ))) / (R : ℝ)) +
+        Real.log (37 * sys.t ^ 45) / (L : ℝ) +
         Real.log (E (rem + 1)) / (n : ℝ) := by
       rw [add_div, add_div, add_div, mul_add, add_div, hterm_W, hsp_eq, hterm_19]
       ring
@@ -627,8 +627,8 @@ theorem certifiedBilateral_exists_indepSet (sys : CertifiedBilateralSystem) :
   have hδ : 0 < δ := Real.log_pos sys.hρ_gt
   have ht_pos : 0 < sys.t := lt_of_lt_of_le zero_lt_one sys.ht
   -- Choose concrete `(L, R, kN)` so total per-copy overhead ≤ δ / 2!
-  let L : ℕ := Nat.ceil (8 * Real.log (19 * sys.t ^ 45) / δ) + 1
-  let sR : ℕ := Nat.ceil (8 * (186624 : ℝ) / δ) + 1
+  let L : ℕ := Nat.ceil (8 * Real.log (37 * sys.t ^ 45) / δ) + 1
+  let sR : ℕ := Nat.ceil (8 * (373248 : ℝ) / δ) + 1
   let R : ℕ := sR * sR
   let sk : ℕ := Nat.ceil (8 * ((sys.toBilateralSystem.totalAlts + sys.activeSigs.card : ℕ) : ℝ) / δ) + 1
   let kN : ℕ := sk * sk
@@ -637,23 +637,23 @@ theorem certifiedBilateral_exists_indepSet (sys : CertifiedBilateralSystem) :
   have hR : 0 < R := Nat.mul_pos hsR hsR
   have hsk : 0 < sk := Nat.succ_pos _
   have hkN : 0 < kN := Nat.mul_pos hsk hsk
-  have hL_bound : Real.log (19 * sys.t ^ 45) / (L : ℝ) ≤ δ / 8 := by
-    have hL_gt : 8 * Real.log (19 * sys.t ^ 45) / δ < (L : ℝ) := by
-      have hle := Nat.le_ceil (8 * Real.log (19 * sys.t ^ 45) / δ)
-      have hcast : (L : ℝ) = (Nat.ceil (8 * Real.log (19 * sys.t ^ 45) / δ) : ℝ) + 1 := by simp [L]
+  have hL_bound : Real.log (37 * sys.t ^ 45) / (L : ℝ) ≤ δ / 8 := by
+    have hL_gt : 8 * Real.log (37 * sys.t ^ 45) / δ < (L : ℝ) := by
+      have hle := Nat.le_ceil (8 * Real.log (37 * sys.t ^ 45) / δ)
+      have hcast : (L : ℝ) = (Nat.ceil (8 * Real.log (37 * sys.t ^ 45) / δ) : ℝ) + 1 := by simp [L]
       linarith
     have hL_pos : (0 : ℝ) < (L : ℝ) := Nat.cast_pos.mpr hL
     rw [div_le_iff₀ hL_pos]
     have h1 := (div_lt_iff₀ hδ).mp hL_gt
     linarith
-  have hR_bound : (186624 : ℝ) / Real.sqrt (R : ℝ) ≤ δ / 8 := by
+  have hR_bound : (373248 : ℝ) / Real.sqrt (R : ℝ) ≤ δ / 8 := by
     have hsqrtR : Real.sqrt (R : ℝ) = (sR : ℝ) := by
       have : (R : ℝ) = (sR : ℝ) ^ 2 := by simp [R, sq]
       rw [this, Real.sqrt_sq (Nat.cast_nonneg _)]
     rw [hsqrtR]
-    have hsR_gt : 8 * (186624 : ℝ) / δ < (sR : ℝ) := by
-      have hle := Nat.le_ceil (8 * (186624 : ℝ) / δ)
-      have hcast : (sR : ℝ) = (Nat.ceil (8 * (186624 : ℝ) / δ) : ℝ) + 1 := by simp [sR]
+    have hsR_gt : 8 * (373248 : ℝ) / δ < (sR : ℝ) := by
+      have hle := Nat.le_ceil (8 * (373248 : ℝ) / δ)
+      have hcast : (sR : ℝ) = (Nat.ceil (8 * (373248 : ℝ) / δ) : ℝ) + 1 := by simp [sR]
       linarith
     have hsR_pos : (0 : ℝ) < (sR : ℝ) := Nat.cast_pos.mpr hsR
     rw [div_le_iff₀ hsR_pos]

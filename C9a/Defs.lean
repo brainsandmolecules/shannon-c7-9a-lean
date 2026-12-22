@@ -39,9 +39,9 @@ noncomputable def maxIndepSet (n : ℕ) : ℕ :=
 noncomputable def shannonCapacityC7 : ℝ :=
   ⨆ n : ℕ+, (maxIndepSet n.val : ℝ) ^ ((n.val : ℝ)⁻¹)
 
-/-- Certified rational lower bound `325885212667413311 / 10^17`. -/
+/-- Certified rational lower bound `3258852557788651 / 10^15`. -/
 noncomputable def recordBound : ℝ :=
-  (325885212667413311 : ℝ) / (10 ^ 17 : ℝ)
+  (3258852557788651 : ℝ) / (10 ^ 15 : ℝ)
 
 lemma maxIndepSet_le_pow (n : ℕ) : maxIndepSet n ≤ 7 ^ n := by
   unfold maxIndepSet
@@ -77,14 +77,14 @@ lemma shannonCapacityC7_bddAbove :
   linarith
 
 /-- Any finite independent set `S` in `C_7^{\boxtimes n}` (`n > 0`) certifying
-`325885212667413311^n < |S| * 10^(17*n)` immediately implies `recordBound < shannonCapacityC7`. -/
+`3258852557788651^n < |S| * 10^(15*n)` immediately implies `recordBound < shannonCapacityC7`. -/
 theorem shannonCapacityC7_gt_of_witness {n : ℕ} (hn : 0 < n)
     {S : Finset (Fin n → Fin 7)} (hS : IsIndepSet n S)
-    (hineq : (325885212667413311 : ℕ) ^ n < S.card * (10 : ℕ) ^ (17 * n)) :
+    (hineq : (3258852557788651 : ℕ) ^ n < S.card * (10 : ℕ) ^ (15 * n)) :
     recordBound < shannonCapacityC7 := by
-  have h10_pos : (0 : ℝ) < ((10 : ℝ) ^ 17) ^ n := by positivity
-  have hreal : ((325885212667413311 : ℝ) ^ n) < (S.card : ℝ) * (((10 : ℝ) ^ 17) ^ n) := by
-    have hpow : (10 : ℕ) ^ (17 * n) = ((10 : ℕ) ^ 17) ^ n := pow_mul 10 17 n
+  have h10_pos : (0 : ℝ) < ((10 : ℝ) ^ 15) ^ n := by positivity
+  have hreal : ((3258852557788651 : ℝ) ^ n) < (S.card : ℝ) * (((10 : ℝ) ^ 15) ^ n) := by
+    have hpow : (10 : ℕ) ^ (15 * n) = ((10 : ℕ) ^ 15) ^ n := pow_mul 10 15 n
     rw [hpow] at hineq
     exact_mod_cast hineq
   have hrb_pow : recordBound ^ n < (S.card : ℝ) := by

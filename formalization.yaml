@@ -2,19 +2,24 @@
 version: "v0.4"
 
 project:
-  name: "Lower Bound Theta(C_7) > 3.25885212667413311 on the Shannon Capacity of the 7-Cycle"
+  name: "Lower Bound Theta(C_7) > 3.258852557788651 on the Shannon Capacity of the 7-Cycle"
   description: >-
     Unconditional Lean 4.37.1 + Mathlib formalization proving
-    Theta(C_7) > 325885212667413311 / 10^17 (3.25885212667413311) and the
+    Theta(C_7) > 3258852557788651 / 10^15 (3.258852557788651) and the
     existence of a finite dimension n > 0 and an independent set S in
-    C_7^{\boxtimes n} with 325885212667413311^n < |S| * 10^(17 * n)
-    (teorth/optimizationproblems constant 9a, [Kamieth2026-9a]). Formalizes
-    the complete bilateral matching construction end-to-end: recursive
+    C_7^{\boxtimes n} with 3258852557788651^n < |S| * 10^(15 * n)
+    (teorth/optimizationproblems constant 9a, [Kamieth2026-9a-v2]). Formalizes
+    the complete extended bilateral matching construction end-to-end: recursive
     partial-code lifting to ordinary independent sets in C_7^{\boxtimes n},
-    bilateral copy geometry, 5-block matching table with 176-node refinement
-    DAG, 14 private binary trees, 92 joint shapes, 77 ordinary policies and
-    46 coupled 2-slot right policies, exact 295-signature bilateral equilibrium
-    on all 36 (pool, role) types, and strict gain floor rho = 1 + 10^(-12) > 1
+    bilateral copy geometry, 1,270-node compressed refinement DAG with recursive
+    J/K labels, 30 private binary-trie trees in a 3,308-node compressed DAG,
+    384 joint shapes (345 base + 39 *-omission variants), 107 ordinary policies
+    (with 44 randomized 2-pool supply offers and 59 *-omission conditional
+    request variants), 43 coupled 2-slot right policies, 24 correlated
+    free-prefix switching mode classes, 803-state post-edit slot grammar with
+    612 right-row parity separator edits, 6,809 left and 6,155 right block rows
+    across 5 blocks, exact 1,045-signature bilateral equilibrium on all 72
+    (pool, role) types (36 pools), and strict gain floor rho = 1 + 10^(-12) > 1
     via pure-kernel reduction (decide +kernel, zero native_decide).
   authors:
     - "Felix Kamieth"
@@ -32,19 +37,21 @@ classification:
     - "05C69"
 
 sources:
-  - title: "Constant 9a: Shannon Capacity of the 7-Cycle Theta(C_7) > 3.25885212667413311"
+  - title: "Constant 9a v2: Shannon Capacity of the 7-Cycle Theta(C_7) > 3.258852557788651"
     authors:
       - "Felix Kamieth"
-    id: "doi:10.5281/zenodo.25462244"
+    id: "doi:10.5281/zenodo.25523023"
     type: "other"
-    location: "https://doi.org/10.5281/zenodo.25462244"
+    location: "https://doi.org/10.5281/zenodo.25523023"
     relationship: "formalizes"
     author_endorsement: "participated"
     note: >-
       Zenodo archive and companion certificate repository
-      (brainsandmolecules/shannon-c7-9a) recording the 176-node refinement DAG,
-      14 private trees, 77-policy + 46-coupling bilateral certificate, and
-      exact 295-signature equilibrium ([Kamieth2026-9a]).
+      (brainsandmolecules/shannon-c7-9a Release v2.0.0, commit 32e9901, PR #1403
+      on teorth/optimizationproblems) recording the 1,270-node refinement DAG,
+      30 private ternary-covered trees, 24 correlated switching modes, 59
+      *-omission variants, 612 right-row parity separator edits, and exact
+      1,045-signature bilateral certificate on 72 types.
   - title: "open-mathematics: problems/40-shannon-capacity-c7 (Bilateral Matching Framework for Theta(C_7))"
     authors:
       - "Nazeeh Abdul-Hadi"
@@ -58,6 +65,30 @@ sources:
       tree construction, 5-block matching geometry, coupled 2-slot right
       requests, and exact integer certificate verification specification
       formalized from scratch in Lean 4 here.
+  - title: "c7-matching-9a (v8/v14: Correlated Modes, *-Omissions, Parity Separator Edits, Recursive J/K)"
+    authors:
+      - "Jason Champagne"
+    id: "https://github.com/champagnej/c7-matching-9a/blob/4d24d54fd516d5933cc6542ef3dc0b7bf4b2451c/v14/README.md"
+    type: "other"
+    location: "https://github.com/champagnej/c7-matching-9a"
+    relationship: "background"
+    author_endorsement: "not-contacted"
+    note: >-
+      Introduced correlated free-prefix switching modes, *-omission request
+      variants, right-row parity separator edits, and recursive J/K refinement
+      nodes.
+  - title: "shannon_capacity_graph_c7 (Ternary Private-Factor Covers & Combined Refinements)"
+    authors:
+      - "Rethna Pulikkoonattu"
+      - "Pavan Shivaram"
+    id: "https://github.com/geekymode/shannon_capacity_graph_c7/tree/9fadb5431e7f6c7c2dd18822957c49e831f34cfd/matching-ternary"
+    type: "other"
+    location: "https://github.com/geekymode/shannon_capacity_graph_c7"
+    relationship: "background"
+    author_endorsement: "not-contacted"
+    note: >-
+      Introduced ternary private-factor product repackings and combined
+      refinement optimizations for Constant 9a.
   - title: "New lower bound on the Shannon capacity of C_7 from circular graphs"
     authors:
       - "Sven C. Polak"
@@ -99,7 +130,18 @@ sources:
     location: "https://github.com/teorth/optimizationproblems/blob/main/constants/9a.md"
     relationship: "background"
     author_endorsement: "not-contacted"
-    note: "Public problem table defining C_9 = Theta(C_7) and recording upper and lower bounds (entry [Kamieth2026-9a] merged in PR #1350)."
+    note: "Public problem table defining C_9 = Theta(C_7) and recording upper and lower bounds (PR #1403)."
+
+related_formalizations:
+  - id: "https://palomar-registry.org/entry.html?id=PALOMAR-2026-12-22-000022&version=1"
+    relationship: "supersedes"
+    note: >-
+      Supersedes our v1 bilateral-matching Lean 4.37.1 formalization
+      (Theta(C_7) > 3.25885212667413311, 176-node refinement DAG, 14 private
+      trees, 295 signatures on 36 types) with the extended v2 formalization
+      (Theta(C_7) > 3.258852557788651, 1,270-node refinement DAG, 30 private
+      binary-trie trees, 24 correlated switching modes, 59 *-omission variants,
+      612 parity separator edits, and 1,045 signatures on 72 types).
 
 status:
   scope: >-
@@ -129,13 +171,14 @@ automation:
       models:
         - "Gemini (Google Antigravity)"
       framework: "Google Antigravity"
-      tool_setup: "AI-assisted certificate optimization, Lean 4.37.1 proof authoring, data-module generation, and Palomar packaging under human direction"
+      tool_setup: "AI-assisted certificate optimization, Lean 4.37.1 proof authoring, binary-trie DAG compression, data-module generation, and Palomar packaging under human direction"
       prompting_notes: >-
-        AI assisted with optimizing the 176-node refinement DAG, 14 private
-        trees, and 77-policy + 46-coupling bilateral certificate, authoring the
-        from-scratch Lean 4.37.1 + Mathlib formalization of the entire bilateral
-        matching proof and pure-kernel verification modules, and preparing
-        Palomar Registry packaging and metadata.
+        AI assisted with optimizing the Constant 9a v2 certificate (1,270-node
+        role-aware refinement DAG, 30 private ternary-covered trees, 24 modes,
+        59 *-omission variants, 612 parity separator edits, 1,045-signature
+        equilibrium), compressing private trees into a 3,308-node binary-trie
+        DAG, authoring the Lean 4.37.1 + Mathlib formalization and pure-kernel
+        verification shards, and preparing Palomar Registry packaging.
   notes: >-
     All optimization strategy, verification methodology, Lean statement audits,
     and repository releases were directed, reviewed, and approved by Felix Kamieth.
@@ -145,7 +188,7 @@ fidelity:
     Challenge.lean defines reflexive 7-cycle adjacency (adjC7), strong graph
     product adjacency (StrongAdj), independent sets (IsIndepSet), independence
     number (maxIndepSet), Shannon capacity (shannonCapacityC7 := iSup_{n : N+}
-    (maxIndepSet n)^(1/n)), and recordBound := 325885212667413311 / 10^17
+    (maxIndepSet n)^(1/n)), and recordBound := 3258852557788651 / 10^15
     directly on Mathlib's Finset (Fin n -> Fin 7). Solution.lean proves both
     the strict capacity lower bound and existence of a finite witness (n, S)
     without exporting a closed-form numeric upper bound on the witness dimension n.
@@ -163,19 +206,21 @@ review:
 alignment:
   namespace: "C9aShannon"
   statements:
-    - source: "teorth/optimizationproblems Constant 9a ([Kamieth2026-9a]): Theta(C_7) > 325885212667413311 / 10^17"
+    - source: "teorth/optimizationproblems Constant 9a ([Kamieth2026-9a-v2]): Theta(C_7) > 3258852557788651 / 10^15"
       lean: "C9aShannon.c9a_shannon_lower_bound"
       module: "Challenge"
       status: "proved"
       note: >-
         Proves both the existence of n > 0 and an independent set S in
-        C_7^{\boxtimes n} with 325885212667413311^n < |S| * 10^(17*n) and the
+        C_7^{\boxtimes n} with 3258852557788651^n < |S| * 10^(15*n) and the
         strict Shannon capacity inequality recordBound < shannonCapacityC7.
 
 acknowledgements: >-
   Mathlib community; Nazeeh Abdul-Hadi for introducing the bilateral matching
   framework, coupled 2-slot request formulation, and exact integer certificate
-  architecture for Constant 9a; Sven Polak, Alexander Schrijver, Rajeev
-  Pulikkoonattu, and the broader teorth/optimizationproblems Constant 9a
-  contributors; Terence Tao, Damek Davis, and Paata Ivanisvili for maintaining
+  architecture; Jason Champagne for introducing correlated free-prefix
+  switching modes, *-omission variants, right-row parity separator edits, and
+  recursive J/K refinement; Rethna Pulikkoonattu and Pavan Shivaram for ternary
+  private-factor covers and combined refinements; Sven Polak and Alexander
+  Schrijver; Terence Tao, Damek Davis, and Paata Ivanisvili for maintaining
   optimizationproblems.

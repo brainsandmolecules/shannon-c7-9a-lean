@@ -27,38 +27,161 @@ variable {sys : BilateralSystem}
 
 /-! ## 1. Exact `specCount` & Parent-Demand Accounting for One Copy -/
 
-lemma supProbProd_pos_imp {σ : Sig18} {S : List (Pol × Role)}
-    (hpos : 0 < sys.supProbProd σ S)
-    (hlen : (sigToList σ).length = S.length)
+lemma altSupProb_pos_width {σ : Sig18} {bp : Fin 5} {mc : ModeCond sys.ModeClass}
+    {S : List (SupSrc sys.ModeClass × Role)} {T : List (Pol × Fin 3)}
+    {rL : sys.LeftRow (leftBlock bp)}
+    (hrL : rL ∈ sys.leftTable bp mc S T)
+    (hpos : 0 < sys.altSupProb σ mc S)
+    (hlen : (sigToList σ).length = (sys.leftSupMarks rL).length)
     (idx : Fin (sigToList σ).length) :
-    0 < sys.supProb (S.get (idx.cast hlen)).1 ((sigToList σ).get idx).1 := by
-  have hfold : ∀ (l : List (Typ × (Pol × Role))) (acc : ℝ), 0 ≤ acc →
-      0 < l.foldl (fun a p => a * sys.supProb p.2.1 p.1.1) acc →
-      ∀ p ∈ l, 0 < sys.supProb p.2.1 p.1.1 := by
-    intro l
-    induction l with
-    | nil => intro _ _ _ _ hp; cases hp
-    | cons x xs ih =>
-      intro acc hacc hlt p hp
-      simp only [List.foldl_cons] at hlt
-      have hx_nn : 0 ≤ sys.supProb x.2.1 x.1.1 := sys.supProb_nonneg _ _
-      have hacc_x_nn : 0 ≤ acc * sys.supProb x.2.1 x.1.1 := mul_nonneg hacc hx_nn
-      cases hp with
-      | head =>
-        by_contra hle
-        have hx0 : sys.supProb x.2.1 x.1.1 = 0 := le_antisymm (not_lt.mp hle) hx_nn
-        rw [hx0, mul_zero] at hlt
-        have hzero : ∀ (m : List (Typ × (Pol × Role))),
-            m.foldl (fun a q => a * sys.supProb q.2.1 q.1.1) 0 = 0 := by
-          intro m; induction m with | nil => rfl | cons y ys ihy => simp [ihy]
-        rw [hzero] at hlt
-        exact lt_irrefl 0 hlt
-      | tail _ hmem => exact ih _ hacc_x_nn hlt p hmem
-  have hmem : ((sigToList σ).get idx, S.get (idx.cast hlen)) ∈ (sigToList σ).zip S := by
-    rw [List.mem_iff_getElem]
-    refine ⟨idx.val, by have := idx.isLt; simp [hlen]; omega, ?_⟩
-    simp
-  exact hfold _ 1 zero_le_one hpos _ hmem
+    poolWidth ((sigToList σ).get idx).1 =
+      sys.supSrcWidth ((sys.leftSupMarks rL).get (idx.cast hlen)).2.1 := by
+  have hmc : sys.leftModeCond rL = mc := (Finset.mem_filter.mp hrL).2.1
+  have hS : (sys.leftSupMarks rL).map Prod.snd = S := (Finset.mem_filter.mp hrL).2.2.1
+  have hsh := sys.leftModeCond_shape rL
+  rw [hmc] at hsh
+  cases mc with
+  | always =>
+    have hfold : ∀ (l : List (Typ × (SupSrc sys.ModeClass × Role))) (acc : ℝ), 0 ≤ acc →
+        0 < l.foldl (fun a p => a * match p.2.1 with | .inl g => sys.supProb g p.1.1 | .inr _ => 0) acc →
+        ∀ p ∈ l, ∃ g : Pol, p.2.1 = .inl g ∧ 0 < sys.supProb g p.1.1 := by
+      intro l
+      induction l with
+      | nil => intro _ _ _ _ hp; cases hp
+      | cons x xs ih =>
+        intro acc hacc hlt p hp
+        simp only [List.foldl_cons] at hlt
+        have hx_nn : 0 ≤ (match x.2.1 with | .inl g => sys.supProb g x.1.1 | .inr _ => 0) := by
+          cases x.2.1 with | inl g => exact sys.supProb_nonneg g _ | inr _ => exact le_refl 0
+        have hacc_x_nn : 0 ≤ acc * (match x.2.1 with | .inl g => sys.supProb g x.1.1 | .inr _ => 0) :=
+          mul_nonneg hacc hx_nn
+        cases hp with
+        | head =>
+          cases hsrc : x.2.1 with
+          | inr c =>
+            rw [hsrc, mul_zero] at hlt
+            have hzero : ∀ (m : List (Typ × (SupSrc sys.ModeClass × Role))),
+                m.foldl (fun a q => a * match q.2.1 with | .inl g => sys.supProb g q.1.1 | .inr _ => 0) 0 = 0 := by
+              intro m; induction m with | nil => rfl | cons y ys ihy => simp [ihy]
+            rw [hzero] at hlt
+            exact absurd hlt (lt_irrefl 0)
+          | inl g =>
+            refine ⟨g, rfl, ?_⟩
+            by_contra hle
+            have hx0 : sys.supProb g x.1.1 = 0 := le_antisymm (not_lt.mp hle) (sys.supProb_nonneg g _)
+            rw [hsrc] at hlt
+            dsimp only at hlt
+            rw [hx0, mul_zero] at hlt
+            have hzero : ∀ (m : List (Typ × (SupSrc sys.ModeClass × Role))),
+                m.foldl (fun a q => a * match q.2.1 with | .inl g => sys.supProb g q.1.1 | .inr _ => 0) 0 = 0 := by
+              intro m; induction m with | nil => rfl | cons y ys ihy => simp [ihy]
+            rw [hzero] at hlt
+            exact lt_irrefl 0 hlt
+        | tail _ hmem => exact ih _ hacc_x_nn hlt p hmem
+    have hlenS : (sigToList σ).length = S.length := by
+      rw [← hS, List.length_map]; exact hlen
+    have hmem : ((sigToList σ).get idx, S.get (idx.cast hlenS)) ∈ (sigToList σ).zip S := by
+      rw [List.mem_iff_getElem]
+      refine ⟨idx.val, by have := idx.isLt; simp [hlenS]; omega, ?_⟩
+      simp
+    rcases hfold _ 1 zero_le_one hpos _ hmem with ⟨g, hg, hgp⟩
+    have hsrcEq : ((sys.leftSupMarks rL).get (idx.cast hlen)).2.1 = (S.get (idx.cast hlenS)).1 := by
+      have h1 : ((sys.leftSupMarks rL).map Prod.snd)[idx.val]? = S[idx.val]? := by rw [hS]
+      have hlt1 : idx.val < (sys.leftSupMarks rL).length := hlen ▸ idx.isLt
+      have hlt2 : idx.val < S.length := hlenS ▸ idx.isLt
+      simp [hlt1, hlt2] at h1
+      exact congrArg Prod.fst h1
+    rw [hsrcEq, hg]
+    exact sys.supProb_support g _ hgp
+  | off c =>
+    rcases hsh with hnil | ⟨a0, hsingle⟩
+    · have hzero : (sigToList σ).length = 0 := by rw [hlen, hnil]; rfl
+      have hi := idx.isLt; omega
+    · have hlen1 : (sigToList σ).length = 1 := by rw [hlen, hsingle]; rfl
+      obtain ⟨s0, hsig⟩ := List.length_eq_one_iff.mp hlen1
+      rw [hsingle] at hS
+      simp only [List.map_cons, List.map_nil] at hS
+      unfold altSupProb at hpos
+      rw [hsig, ← hS] at hpos
+      dsimp only at hpos
+      have hnn : 0 ≤ ∑ l : Pool, sys.modeProb c s0.1 l :=
+        Finset.sum_nonneg fun l _ => sys.modeProb_nonneg c s0.1 l
+      have hsp : 0 < sys.supProb (sys.modePartner c) s0.1 := by linarith
+      have hidx0 : idx.val = 0 := by have := idx.isLt; omega
+      have hleft : ((sigToList σ).get idx).1 = s0.1 := by
+        have aux : ∀ (l : List Typ) (hl : l = [s0]) (i : Fin l.length), i.val = 0 → (l.get i).1 = s0.1 := by
+          rintro _ rfl ⟨i, hi⟩ h0; subst h0; rfl
+        exact aux _ hsig idx hidx0
+      have hright : ((sys.leftSupMarks rL).get (idx.cast hlen)).2.1 = .inl (sys.modePartner c) := by
+        have aux : ∀ (l : List (SupTag sys.ModeClass)) (hl : l = [(sys.modeSlot c, .inl (sys.modePartner c), a0)])
+            (i : Fin l.length), i.val = 0 → (l.get i).2.1 = .inl (sys.modePartner c) := by
+          rintro _ rfl ⟨i, hi⟩ h0; subst h0; rfl
+        exact aux _ hsingle (idx.cast hlen) hidx0
+      rw [hleft, hright]
+      exact sys.supProb_support (sys.modePartner c) s0.1 hsp
+  | on c =>
+    rcases hsh with hsingle | ⟨sl1, a1, hpair⟩
+    · have hlen1 : (sigToList σ).length = 1 := by rw [hlen, hsingle]; rfl
+      obtain ⟨s0, hsig⟩ := List.length_eq_one_iff.mp hlen1
+      rw [hsingle] at hS
+      simp only [List.map_cons, List.map_nil] at hS
+      unfold altSupProb at hpos
+      rw [hsig, ← hS] at hpos
+      dsimp only at hpos
+      have hex : ∃ l : Pool, 0 < sys.modeProb c s0.1 l := by
+        by_contra hall
+        push Not at hall
+        have hle : ∑ l : Pool, sys.modeProb c s0.1 l ≤ 0 :=
+          Finset.sum_nonpos fun l _ => hall l
+        linarith
+      rcases hex with ⟨l, hl⟩
+      have hidx0 : idx.val = 0 := by have := idx.isLt; omega
+      have hleft : ((sigToList σ).get idx).1 = s0.1 := by
+        have aux : ∀ (l : List Typ) (hl : l = [s0]) (i : Fin l.length), i.val = 0 → (l.get i).1 = s0.1 := by
+          rintro _ rfl ⟨i, hi⟩ h0; subst h0; rfl
+        exact aux _ hsig idx hidx0
+      have hright : ((sys.leftSupMarks rL).get (idx.cast hlen)).2.1 = .inl (sys.modePartner c) := by
+        have aux : ∀ (l : List (SupTag sys.ModeClass)) (hl : l = [(sys.modeSlot c, .inl (sys.modePartner c), false)])
+            (i : Fin l.length), i.val = 0 → (l.get i).2.1 = .inl (sys.modePartner c) := by
+          rintro _ rfl ⟨i, hi⟩ h0; subst h0; rfl
+        exact aux _ hsingle (idx.cast hlen) hidx0
+      rw [hleft, hright]
+      exact (sys.modeProb_support c s0.1 l hl).1
+    · have hlen2 : (sigToList σ).length = 2 := by rw [hlen, hpair]; rfl
+      obtain ⟨s0, s1, hsig⟩ := List.length_eq_two.mp hlen2
+      rw [hpair] at hS
+      simp only [List.map_cons, List.map_nil] at hS
+      unfold altSupProb at hpos
+      rw [hsig, ← hS] at hpos
+      dsimp only at hpos
+      have hsup := sys.modeProb_support c s0.1 s1.1 hpos
+      have hlt2 : idx.val < 2 := by have := idx.isLt; omega
+      have hcases : idx.val = 0 ∨ idx.val = 1 := by omega
+      rcases hcases with h0 | h1
+      · have hleft : ((sigToList σ).get idx).1 = s0.1 := by
+          have aux : ∀ (l : List Typ) (hl : l = [s0, s1]) (i : Fin l.length), i.val = 0 → (l.get i).1 = s0.1 := by
+            rintro _ rfl ⟨i, hi⟩ hi0; subst hi0; rfl
+          exact aux _ hsig idx h0
+        have hright : ((sys.leftSupMarks rL).get (idx.cast hlen)).2.1 = .inl (sys.modePartner c) := by
+          have aux : ∀ (l : List (SupTag sys.ModeClass))
+              (hl : l = [(sys.modeSlot c, .inl (sys.modePartner c), true), (sl1, .inr c, a1)])
+              (i : Fin l.length), i.val = 0 → (l.get i).2.1 = .inl (sys.modePartner c) := by
+            rintro _ rfl ⟨i, hi⟩ hi0; subst hi0; rfl
+          exact aux _ hpair (idx.cast hlen) h0
+        rw [hleft, hright]
+        exact hsup.1
+      · have hleft : ((sigToList σ).get idx).1 = s1.1 := by
+          have aux : ∀ (l : List Typ) (hl : l = [s0, s1]) (i : Fin l.length), i.val = 1 → (l.get i).1 = s1.1 := by
+            rintro _ rfl ⟨i, hi⟩ hi1; subst hi1; rfl
+          exact aux _ hsig idx h1
+        have hright : ((sys.leftSupMarks rL).get (idx.cast hlen)).2.1 = .inr c := by
+          have aux : ∀ (l : List (SupTag sys.ModeClass))
+              (hl : l = [(sys.modeSlot c, .inl (sys.modePartner c), true), (sl1, .inr c, a1)])
+              (i : Fin l.length), i.val = 1 → (l.get i).2.1 = .inr c := by
+            rintro _ rfl ⟨i, hi⟩ hi1; subst hi1; rfl
+          exact aux _ hpair (idx.cast hlen) h1
+        rw [hleft, hright]
+        exact hsup.2
 
 lemma specCount_castWord5 {k₁ k₂ : Pool} (hk : k₁ = k₂) (w : Word5 (poolWidth k₁)) :
     specCount (castWord5 hk w) = specCount w := by
@@ -108,6 +231,12 @@ lemma CopyChoice.parSpec_eq {σ supW} (cc : sys.CopyChoice σ supW) :
           rw [Finset.sum_eq_single (pools.get e)]
           · dsimp only [slotL, g0, embE, pools]
             rw [cc.parEntry_left_eq idx e]
+            cases hopt : (sys.altReqL cc.z idx).2 e with
+            | some a => rfl
+            | none =>
+              have hemp := sys.jointWords_parNone false _ _ _ _ (cc.hjwL idx).1 e
+                ((congrFun (cc.hjwL idx).2.2 e).trans hopt)
+              simp [hemp, specCount_emptyPW]
           · intro k _ hk_ne
             have hnone : cc.parEntry k (false, slotL idx, g0, embE e) = none := by
               dsimp only [CopyChoice.parEntry]
@@ -201,6 +330,12 @@ lemma CopyChoice.parSpec_eq {σ supW} (cc : sys.CopyChoice σ supW) :
           rw [Finset.sum_eq_single (pools.get e)]
           · dsimp only [slotR, g0, embE, pools]
             rw [cc.parEntry_right_eq idx e]
+            cases hopt : (sys.altReqR cc.z idx).2 e with
+            | some a => rfl
+            | none =>
+              have hemp := sys.jointWords_parNone true _ _ _ _ (cc.hjwR idx).1 e
+                ((congrFun (cc.hjwR idx).2.2 e).trans hopt)
+              simp [hemp, specCount_emptyPW]
           · intro k _ hk_ne
             have hnone : cc.parEntry k (true, slotR idx, g0, embE e) = none := by
               dsimp only [CopyChoice.parEntry]
@@ -322,7 +457,7 @@ theorem CopyChoice.parDemand_card {σ supW} (cc : sys.CopyChoice σ supW) (k : P
         · rw [Finset.sum_image (fun x _ y _ h => hembE_inj h)]
           refine Finset.sum_congr rfl fun e _ => ?_
           have hiff : (cc.parEntry k (false, slotL idx, g0, embE e)).map Prod.fst = some a ↔
-              (pools.get e, (sys.altReqL cc.z idx).2 e) = (k, a) := by
+              ((sys.altReqL cc.z idx).2 e).map (fun r => (pools.get e, r)) = some (k, a) := by
             constructor
             · intro h
               dsimp only [CopyChoice.parEntry] at h
@@ -333,27 +468,37 @@ theorem CopyChoice.parDemand_card {σ supW} (cc : sys.CopyChoice σ supW) (k : P
                 · next hlt =>
                   split at h
                   · next hk =>
-                    simp only [Option.map_some, Option.some.injEq] at h
                     have aux : ∀ (i : Fin (sys.altT cc.z).length) (hi : i = idx)
-                        (h' : e.val < (sys.reqParPools ((sys.altT cc.z).get i).1 (sys.altReqL cc.z i).1).length),
-                        (sys.reqParPools ((sys.altT cc.z).get i).1 (sys.altReqL cc.z i).1).get ⟨e.val, h'⟩ = k →
-                        (sys.altReqL cc.z i).2 ⟨e.val, h'⟩ = a →
-                        (pools.get e, (sys.altReqL cc.z idx).2 e) = (k, a) := by
-                      rintro i rfl h' hk' ha'; exact Prod.ext hk' ha'
+                        (h' : e.val < (sys.reqParPools ((sys.altT cc.z).get i).1 (sys.altReqL cc.z i).1).length)
+                        (hk' : (sys.reqParPools ((sys.altT cc.z).get i).1 (sys.altReqL cc.z i).1).get ⟨e.val, h'⟩ = k),
+                        (((sys.altReqL cc.z i).2 ⟨e.val, h'⟩).map fun r =>
+                          (r, castWord5 hk' ((cc.jwL i).par ⟨e.val, h'⟩))).map Prod.fst = some a →
+                        ((sys.altReqL cc.z idx).2 e).map (fun r => (pools.get e, r)) = some (k, a) := by
+                      rintro i rfl h' hk' hmap
+                      cases hopt : (sys.altReqL cc.z i).2 e with
+                      | none => rw [hopt] at hmap; simp at hmap
+                      | some r =>
+                        rw [hopt] at hmap
+                        simp only [Option.map_some, Option.some.injEq] at hmap
+                        subst hmap; exact congrArg some (Prod.ext hk' rfl)
                     exact aux _ hch hlt hk h
                   · simp at h
                 · simp at h
               · simp at h
             · intro hka
-              have hk : pools.get e = k := congrArg Prod.fst hka
-              have ha : (sys.altReqL cc.z idx).2 e = a := congrArg Prod.snd hka
-              have hpe := cc.parEntry_left_eq idx e
-              have aux : ∀ (k₁ k₂ : Pool) (hk' : k₁ = k₂) (ps : ParSlot) (r : Role) (w : Word5 (poolWidth k₁)),
-                  cc.parEntry k₁ ps = some (r, w) → (cc.parEntry k₂ ps).map Prod.fst = some r := by
-                rintro k₁ _ rfl ps r w h'; rw [h']; rfl
-              rw [← ha]
-              exact aux _ _ hk _ _ _ hpe
-          by_cases h : (pools.get e, (sys.altReqL cc.z idx).2 e) = (k, a)
+              cases hopt : (sys.altReqL cc.z idx).2 e with
+              | none => rw [hopt] at hka; simp at hka
+              | some r =>
+                rw [hopt] at hka
+                simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at hka
+                rcases hka with ⟨hk, rfl⟩
+                have hpe := cc.parEntry_left_eq idx e
+                rw [hopt] at hpe; simp only [Option.map_some] at hpe
+                have aux : ∀ (k₁ k₂ : Pool) (hk' : k₁ = k₂) (ps : ParSlot) (r0 : Role) (w : Word5 (poolWidth k₁)),
+                    cc.parEntry k₁ ps = some (r0, w) → (cc.parEntry k₂ ps).map Prod.fst = some r0 := by
+                  rintro k₁ _ rfl ps r0 w h'; rw [h']; rfl
+                exact aux _ _ hk _ _ _ hpe
+          by_cases h : ((sys.altReqL cc.z idx).2 e).map (fun r => (pools.get e, r)) = some (k, a)
           · have h1 := hiff.mpr h; split_ifs; rfl
           · have h1 : ¬ ((cc.parEntry k (false, slotL idx, g0, embE e)).map Prod.fst = some a) :=
               fun hc => h (hiff.mp hc)
@@ -423,7 +568,7 @@ theorem CopyChoice.parDemand_card {σ supW} (cc : sys.CopyChoice σ supW) (k : P
         · rw [Finset.sum_image (fun x _ y _ h => hembE_inj h)]
           refine Finset.sum_congr rfl fun e _ => ?_
           have hiff : (cc.parEntry k (true, slotR idx, g0, embE e)).map Prod.fst = some a ↔
-              (pools.get e, (sys.altReqR cc.z idx).2 e) = (k, a) := by
+              ((sys.altReqR cc.z idx).2 e).map (fun r => (pools.get e, r)) = some (k, a) := by
             constructor
             · intro h
               dsimp only [CopyChoice.parEntry] at h
@@ -434,27 +579,37 @@ theorem CopyChoice.parDemand_card {σ supW} (cc : sys.CopyChoice σ supW) (k : P
                 · next hlt =>
                   split at h
                   · next hk =>
-                    simp only [Option.map_some, Option.some.injEq] at h
                     have aux : ∀ (i : Fin (sys.altT' cc.z).length) (hi : i = idx)
-                        (h' : e.val < (sys.reqParPools ((sys.altT' cc.z).get i).1 (sys.altReqR cc.z i).1).length),
-                        (sys.reqParPools ((sys.altT' cc.z).get i).1 (sys.altReqR cc.z i).1).get ⟨e.val, h'⟩ = k →
-                        (sys.altReqR cc.z i).2 ⟨e.val, h'⟩ = a →
-                        (pools.get e, (sys.altReqR cc.z idx).2 e) = (k, a) := by
-                      rintro i rfl h' hk' ha'; exact Prod.ext hk' ha'
+                        (h' : e.val < (sys.reqParPools ((sys.altT' cc.z).get i).1 (sys.altReqR cc.z i).1).length)
+                        (hk' : (sys.reqParPools ((sys.altT' cc.z).get i).1 (sys.altReqR cc.z i).1).get ⟨e.val, h'⟩ = k),
+                        (((sys.altReqR cc.z i).2 ⟨e.val, h'⟩).map fun r =>
+                          (r, castWord5 hk' ((cc.jwR i).par ⟨e.val, h'⟩))).map Prod.fst = some a →
+                        ((sys.altReqR cc.z idx).2 e).map (fun r => (pools.get e, r)) = some (k, a) := by
+                      rintro i rfl h' hk' hmap
+                      cases hopt : (sys.altReqR cc.z i).2 e with
+                      | none => rw [hopt] at hmap; simp at hmap
+                      | some r =>
+                        rw [hopt] at hmap
+                        simp only [Option.map_some, Option.some.injEq] at hmap
+                        subst hmap; exact congrArg some (Prod.ext hk' rfl)
                     exact aux _ hch hlt hk h
                   · simp at h
                 · simp at h
               · simp at h
             · intro hka
-              have hk : pools.get e = k := congrArg Prod.fst hka
-              have ha : (sys.altReqR cc.z idx).2 e = a := congrArg Prod.snd hka
-              have hpe := cc.parEntry_right_eq idx e
-              have aux : ∀ (k₁ k₂ : Pool) (hk' : k₁ = k₂) (ps : ParSlot) (r : Role) (w : Word5 (poolWidth k₁)),
-                  cc.parEntry k₁ ps = some (r, w) → (cc.parEntry k₂ ps).map Prod.fst = some r := by
-                rintro k₁ _ rfl ps r w h'; rw [h']; rfl
-              rw [← ha]
-              exact aux _ _ hk _ _ _ hpe
-          by_cases h : (pools.get e, (sys.altReqR cc.z idx).2 e) = (k, a)
+              cases hopt : (sys.altReqR cc.z idx).2 e with
+              | none => rw [hopt] at hka; simp at hka
+              | some r =>
+                rw [hopt] at hka
+                simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at hka
+                rcases hka with ⟨hk, rfl⟩
+                have hpe := cc.parEntry_right_eq idx e
+                rw [hopt] at hpe; simp only [Option.map_some] at hpe
+                have aux : ∀ (k₁ k₂ : Pool) (hk' : k₁ = k₂) (ps : ParSlot) (r0 : Role) (w : Word5 (poolWidth k₁)),
+                    cc.parEntry k₁ ps = some (r0, w) → (cc.parEntry k₂ ps).map Prod.fst = some r0 := by
+                  rintro k₁ _ rfl ps r0 w h'; rw [h']; rfl
+                exact aux _ _ hk _ _ _ hpe
+          by_cases h : ((sys.altReqR cc.z idx).2 e).map (fun r => (pools.get e, r)) = some (k, a)
           · have h1 := hiff.mpr h; split_ifs; rfl
           · have h1 : ¬ ((cc.parEntry k (true, slotR idx, g0, embE e)).map Prod.fst = some a) :=
               fun hc => h (hiff.mp hc)
@@ -518,17 +673,21 @@ lemma CopyChoice.parEntry_hasRole {σ supW} (cc : sys.CopyChoice σ supW)
       · next hlt =>
         split at h
         · next hk =>
-          simp only [Option.some.injEq, Prod.mk.injEq] at h
-          rcases h with ⟨ha, hw⟩
-          subst ha; subst hw
-          have hmem := (cc.hjwL (Classical.choose hex)).1
-          have hpr := (cc.hjwL (Classical.choose hex)).2.2
-          have hrole := sys.jointWords_parRole false _ _ _ _ hmem ⟨eFin3.val, hlt⟩
-          rw [hpr] at hrole
-          have aux : ∀ (k₁ k₂ : Pool) (hk' : k₁ = k₂) (r : Role) (u : Word5 (poolWidth k₁)),
-              sys.HasRole k₁ r u → sys.HasRole k₂ r (castWord5 hk' u) := by
-            rintro k₁ _ rfl r u hr; exact hr
-          exact aux _ _ hk _ _ hrole
+          cases hopt : (sys.altReqL cc.z (Classical.choose hex)).2 ⟨eFin3.val, hlt⟩ with
+          | none => rw [hopt] at h; simp at h
+          | some r =>
+            rw [hopt] at h
+            simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at h
+            rcases h with ⟨rfl, hw⟩
+            subst hw
+            have hmem := (cc.hjwL (Classical.choose hex)).1
+            have hpr := (cc.hjwL (Classical.choose hex)).2.2
+            have hrole := sys.jointWords_parRole false _ _ _ _ hmem ⟨eFin3.val, hlt⟩ r
+              ((congrFun hpr ⟨eFin3.val, hlt⟩).trans hopt)
+            have aux : ∀ (k₁ k₂ : Pool) (hk' : k₁ = k₂) (r0 : Role) (u : Word5 (poolWidth k₁)),
+                sys.HasRole k₁ r0 u → sys.HasRole k₂ r0 (castWord5 hk' u) := by
+              rintro k₁ _ rfl r0 u hr; exact hr
+            exact aux _ _ hk _ _ hrole
         · simp at h
       · simp at h
     · simp at h
@@ -540,31 +699,35 @@ lemma CopyChoice.parEntry_hasRole {σ supW} (cc : sys.CopyChoice σ supW)
       · next hlt =>
         split at h
         · next hk =>
-          simp only [Option.some.injEq, Prod.mk.injEq] at h
-          rcases h with ⟨ha, hw⟩
-          subst ha; subst hw
-          have hmem := (cc.hjwR (Classical.choose hex)).1
-          have hpr := (cc.hjwR (Classical.choose hex)).2.2
-          have hrole := sys.jointWords_parRole true _ _ _ _ hmem ⟨eFin3.val, hlt⟩
-          rw [hpr] at hrole
-          have aux : ∀ (k₁ k₂ : Pool) (hk' : k₁ = k₂) (r : Role) (u : Word5 (poolWidth k₁)),
-              sys.HasRole k₁ r u → sys.HasRole k₂ r (castWord5 hk' u) := by
-            rintro k₁ _ rfl r u hr; exact hr
-          exact aux _ _ hk _ _ hrole
+          cases hopt : (sys.altReqR cc.z (Classical.choose hex)).2 ⟨eFin3.val, hlt⟩ with
+          | none => rw [hopt] at h; simp at h
+          | some r =>
+            rw [hopt] at h
+            simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at h
+            rcases h with ⟨rfl, hw⟩
+            subst hw
+            have hmem := (cc.hjwR (Classical.choose hex)).1
+            have hpr := (cc.hjwR (Classical.choose hex)).2.2
+            have hrole := sys.jointWords_parRole true _ _ _ _ hmem ⟨eFin3.val, hlt⟩ r
+              ((congrFun hpr ⟨eFin3.val, hlt⟩).trans hopt)
+            have aux : ∀ (k₁ k₂ : Pool) (hk' : k₁ = k₂) (r0 : Role) (u : Word5 (poolWidth k₁)),
+                sys.HasRole k₁ r0 u → sys.HasRole k₂ r0 (castWord5 hk' u) := by
+              rintro k₁ _ rfl r0 u hr; exact hr
+            exact aux _ _ hk _ _ hrole
         · simp at h
       · simp at h
     · simp at h
 
 /-! ## 2. Exact Single-Copy Expected Weight (`singleCopy_expected_weight`) -/
 
-/-- Exact Fintype of copy choices for a fixed `(σ, supW, z)` (given `0 < supProbProd σ (altS z)`). -/
+/-- Exact Fintype of copy choices for a fixed `(σ, supW, z)` (given `0 < altSupProb`). -/
 abbrev CopyChoiceZ (sys : BilateralSystem) (σ : Sig18) (supW : sys.SupWords σ) (z : sys.Alt σ) :=
   {cc : sys.CopyChoice σ supW // cc.z = z}
 
-lemma leftTable_reqCalls_len {bp S T} {r : sys.LeftRow (leftBlock bp)}
-    (hr : r ∈ sys.leftTable bp S T) :
+lemma leftTable_reqCalls_len {bp mc S T} {r : sys.LeftRow (leftBlock bp)}
+    (hr : r ∈ sys.leftTable bp mc S T) :
     (sys.leftReqCalls r).length = T.length := by
-  have h2 := congrArg List.length (Finset.mem_filter.mp hr).2.2
+  have h2 := congrArg List.length (Finset.mem_filter.mp hr).2.2.2
   simp only [List.length_map] at h2
   exact h2
 
@@ -575,10 +738,10 @@ lemma rightTable_reqCalls_len {bp T'} {r : sys.RightRow (rightBlock bp)}
   simp only [List.length_map] at h2
   exact h2
 
-/-- Constructive tuple type isomorphic to `CopyChoiceZ` when `0 < supProbProd`. -/
+/-- Constructive tuple type isomorphic to `CopyChoiceZ` when `0 < altSupProb`. -/
 abbrev CopyTuple (sys : BilateralSystem) (σ : Sig18) (z : sys.Alt σ) :=
   Σ (rL : {r : sys.LeftRow (leftBlock (sys.altBp z)) //
-      r ∈ sys.leftTable (sys.altBp z) (sys.altS z) (sys.altT z)}),
+      r ∈ sys.leftTable (sys.altBp z) (sys.altMC z) (sys.altS z) (sys.altT z)}),
   Σ (rR : {r : sys.RightRow (rightBlock (sys.altBp z)) //
       r ∈ sys.rightTable (sys.altBp z) (sys.altT' z)}),
   {w // w ∈ sys.leftRemCode rL.1} ×
@@ -594,9 +757,9 @@ abbrev CopyTuple (sys : BilateralSystem) (σ : Sig18) (z : sys.Alt σ) :=
       (fun w => sys.jointKind true slot w = ((sys.altT' z).get idx).2 ∧
                 sys.jointParRoles true slot w = (sys.altReqR z idx).2)})
 
-/-- Equivalence `CopyChoiceZ ≃ CopyTuple` when `0 < supProbProd`. -/
+/-- Equivalence `CopyChoiceZ ≃ CopyTuple` when `0 < altSupProb`. -/
 def copyChoiceZEquiv {σ : Sig18} (supW : sys.SupWords σ) (z : sys.Alt σ)
-    (hpos : 0 < sys.supProbProd σ (sys.altS z)) :
+    (hpos : 0 < sys.altSupProb σ (sys.altMC z) (sys.altS z)) :
     sys.CopyChoiceZ σ supW z ≃ sys.CopyTuple σ z where
   toFun := fun ⟨cc, hz⟩ => by
     cases hz
@@ -614,25 +777,11 @@ def copyChoiceZEquiv {σ : Sig18} (supW : sys.SupWords σ) (z : sys.Alt σ)
        hremL := remL.2
        remR := remR.1
        hremR := remR.2
-       hsupW := fun idx => by
-         have hlenS : (sigToList σ).length = (sys.altS z).length := by
+       hsupW := fun idx =>
+         sys.altSupProb_pos_width rL.2 hpos (by
            have hc := congrArg List.length (sys.altCompat z)
-           simp only [List.length_map] at hc; exact hc
-         have hp := sys.supProbProd_pos_imp hpos hlenS idx
-         have hpolEq : ((sys.leftSupMarks rL.1).get (idx.cast (by
-             have h2 := congrArg List.length (Finset.mem_filter.mp rL.2).2.1
-             simp only [List.length_map] at h2; omega))).2.1 =
-             ((sys.altS z).get (idx.cast hlenS)).1 := by
-           have hS := (Finset.mem_filter.mp rL.2).2.1
-           have h1 : ((sys.leftSupMarks rL.1).map Prod.snd)[idx.val]? = (sys.altS z)[idx.val]? := by rw [hS]
-           have h2 := congrArg List.length hS
-           simp only [List.length_map] at h2
-           have hlt1 : idx.val < (sys.leftSupMarks rL.1).length := by omega
-           have hlt2 : idx.val < (sys.altS z).length := by omega
-           simp [hlt1, hlt2] at h1
-           exact congrArg Prod.fst h1
-         rw [hpolEq]
-         exact sys.supProb_support _ _ hp
+           have h2 := congrArg List.length (Finset.mem_filter.mp rL.2).2.2.1
+           simp only [List.length_map] at hc h2; omega) idx
        jwL := fun idx => (jwL idx).1
        hjwL := fun idx => by
          have hm := Finset.mem_filter.mp (jwL idx).2
@@ -659,44 +808,64 @@ lemma reqProb_castReqInstr {g₁ g₂ : Pol} (h : g₁ = g₂) (v : sys.ReqInstr
     sys.reqProb g₁ (sys.castReqInstr h v) = sys.reqProb g₂ v := by
   subst h; rfl
 
+private lemma sum_pi_prob_singleton {I : Type*} [Fintype I] [DecidableEq I]
+    {V : Type*} [Fintype V] [DecidableEq V]
+    (p : I → V → ℝ) (hsum : ∀ i, ∑ v : V, p i v = 1) (i₀ : I) (v₀ : V) :
+    (∑ f : I → V, if f i₀ = v₀ then ∏ i : I, p i (f i) else 0) = p i₀ v₀ := by
+  have h1 := sum_pi_prob_eq_prod_subset (fun _ => V) p hsum ({i₀} : Finset I) (fun _ _ => v₀)
+  have hcond : ∀ f : I → V, (∀ i (_hi : i ∈ ({i₀} : Finset I)), f i = v₀) ↔ f i₀ = v₀ := fun f => by
+    simp
+  simp_rw [hcond] at h1
+  rw [h1, Finset.prod_attach ({i₀} : Finset I) (fun i => p i v₀), Finset.prod_singleton]
+
+private lemma sum_pi_prob_singleton_isSome {I : Type*} [Fintype I] [DecidableEq I]
+    {α : Type*} [Fintype α] [DecidableEq α]
+    (p : I → Option α → ℝ) (hsum : ∀ i, ∑ v : Option α, p i v = 1) (i₀ : I) :
+    (∑ f : I → Option α, if (f i₀).isSome = true then ∏ i : I, p i (f i) else 0) =
+    ∑ a : α, p i₀ (some a) := by
+  have hsplit : ∀ f : I → Option α,
+      (if (f i₀).isSome = true then ∏ i : I, p i (f i) else 0) =
+      ∑ a : α, if f i₀ = some a then ∏ i : I, p i (f i) else 0 := by
+    intro f
+    cases hf : f i₀ with
+    | none => simp
+    | some a₀ =>
+      simp only [Option.isSome_some, ↓reduceIte]
+      rw [Finset.sum_eq_single a₀]
+      · simp
+      · intro a _ hne; simp [Ne.symm hne]
+      · intro hni; exact absurd (Finset.mem_univ _) hni
+  simp_rw [hsplit]
+  rw [Finset.sum_comm]
+  exact Finset.sum_congr rfl fun a _ => sum_pi_prob_singleton p hsum i₀ (some a)
+
+private lemma sum_pi_prob_weighted_coord {I : Type*} [Fintype I] [DecidableEq I]
+    {V : Type*} [Fintype V] [DecidableEq V]
+    (p : I → V → ℝ) (hsum : ∀ i, ∑ v : V, p i v = 1) (i₀ : I) (h : V → ℝ) :
+    (∑ f : I → V, (∏ i : I, p i (f i)) * h (f i₀)) = ∑ v : V, p i₀ v * h v := by
+  have hpart : ∀ f : I → V,
+      (∏ i : I, p i (f i)) * h (f i₀) =
+      ∑ v : V, (if f i₀ = v then ∏ i : I, p i (f i) else 0) * h v := by
+    intro f
+    rw [Finset.sum_eq_single (f i₀)]
+    · simp
+    · intro v _ hne; simp [Ne.symm hne]
+    · intro hni; exact absurd (Finset.mem_univ _) hni
+  simp_rw [hpart]
+  rw [Finset.sum_comm]
+  refine Finset.sum_congr rfl fun v _ => ?_
+  rw [← Finset.sum_mul, sum_pi_prob_singleton p hsum i₀ v]
+
 open scoped Classical in
 /-- Exact schedule probability that a single-copy schedule `sc` matches fixed `(σ, z, rL, rR)`. -/
 lemma sum_singleCopyProb_matching {σ : Sig18} {supW : sys.SupWords σ} (cc : sys.CopyChoice σ supW) :
     (∑ sc : sys.SingleCopySched, if cc.matchesSched sc then sys.singleCopyProb sc else 0) =
-    sys.supProbProd σ (sys.altS cc.z) *
+    sys.altSupProb σ (sys.altMC cc.z) (sys.altS cc.z) *
     (∏ idx : Fin (sys.altT cc.z).length, sys.reqProb ((sys.altT cc.z).get idx).1 (sys.altReqL cc.z idx).1) *
     (∏ idx : Fin (sys.altT' cc.z).length, sys.reqProb ((sys.altT' cc.z).get idx).1 (sys.altReqR cc.z idx).1) := by
-  -- Split `SingleCopySched` into independent `sup` and `req` functions via `singleCopySchedEquiv`!
+  -- Split `SingleCopySched` into `(f : sup, m : mode, g : req)` via `singleCopySchedEquiv`!
   rw [← Equiv.sum_comp sys.singleCopySchedEquiv.symm, Fintype.sum_prod_type]
-  -- Define the constrained supply subset `Usup ⊆ Slot × sys.SupPol` and target pools:
-  let supAddr (idx : Fin (sys.leftSupMarks cc.rL).length) : Slot × sys.SupPol :=
-    let tag := (sys.leftSupMarks cc.rL).get idx
-    (tag.1, ⟨tag.2.1, (sys.leftSupMarks_pol cc.rL tag (List.get_mem _ idx)).1⟩)
-  have hsupAddr_inj : Function.Injective supAddr := by
-    intro i₁ i₂ hEq
-    have hslot : ((sys.leftSupMarks cc.rL).get i₁).1 = ((sys.leftSupMarks cc.rL).get i₂).1 := by
-      have h1 := congrArg Prod.fst hEq
-      exact h1
-    have hnodup := List.nodup_iff_injective_get.mp (sys.leftSupMarks_nodup_slot cc.rL)
-    have hfin := hnodup (by simpa using hslot :
-      ((sys.leftSupMarks cc.rL).map Prod.fst).get (i₁.cast (by simp)) =
-      ((sys.leftSupMarks cc.rL).map Prod.fst).get (i₂.cast (by simp)))
-    exact Fin.ext (by simpa using congrArg Fin.val hfin)
-  let Usup : Finset (Slot × sys.SupPol) := Finset.univ.image supAddr
-  let targetSup : ∀ a ∈ Usup, Pool := fun a ha =>
-    let idx := Classical.choose (Finset.mem_image.mp ha)
-    ((sigToList σ).get (idx.cast cc.len_sup)).1
-  have htargetSup_eq : ∀ idx : Fin (sys.leftSupMarks cc.rL).length,
-      targetSup (supAddr idx) (Finset.mem_image.mpr ⟨idx, Finset.mem_univ _, rfl⟩) =
-      ((sigToList σ).get (idx.cast cc.len_sup)).1 := by
-    intro idx
-    dsimp [targetSup]
-    have hspec := Classical.choose_spec (Finset.mem_image.mp
-      (Finset.mem_image.mpr ⟨idx, Finset.mem_univ _, rfl⟩ : supAddr idx ∈ Usup))
-    have hi : Classical.choose (Finset.mem_image.mp
-      (Finset.mem_image.mpr ⟨idx, Finset.mem_univ _, rfl⟩ : supAddr idx ∈ Usup)) = idx :=
-      hsupAddr_inj hspec.2
-    rw [hi]
+  simp_rw [Fintype.sum_prod_type]
   -- Define the constrained request subset `Ureq ⊆ Bool × Slot × sys.ReqPol` (disjoint left & right!):
   let reqAddrL (idx : Fin (sys.altT cc.z).length) : Bool × Slot × sys.ReqPol :=
     let rc := (sys.leftReqCalls cc.rL).get (idx.cast cc.len_reqL.symm)
@@ -760,34 +929,33 @@ lemma sum_singleCopyProb_matching {σ : Sig18} {supW : sys.SupWords σ} (cc : sy
         (hy : y = x) (h : reqAddr y = reqAddr x), h ▸ reqTargetOf y = reqTargetOf x := by
       rintro y rfl h; rfl
     exact aux _ hx hspec.2
-  -- Show `cc.matchesSched (symm (f, g)) ↔ (f matches targetSup on Usup) ∧ (g matches targetReq on Ureq)`!
-  have hiff : ∀ (f : Slot × sys.SupPol → Pool)
+  -- Separate the `(f, m)` supply+mode matching predicate from the independent `g` request matching predicate:
+  let supModePred (f : Slot × sys.SupPol → Pool) (m : sys.ModeClass → Option Pool) : Prop :=
+    modeMatches m (sys.leftModeCond cc.rL) ∧
+    ∀ idx : Fin (sys.leftSupMarks cc.rL).length,
+      let tag := (sys.leftSupMarks cc.rL).get idx
+      let k := ((sigToList σ).get (idx.cast cc.len_sup)).1
+      match hsrc : tag.2.1 with
+      | .inl g =>
+        f (tag.1, ⟨g, by
+          have hp := sys.leftSupMarks_pol cc.rL tag (List.get_mem _ idx)
+          rw [hsrc] at hp; exact hp.1⟩) = k
+      | .inr c => m c = some k
+  have hiff : ∀ (f : Slot × sys.SupPol → Pool) (m : sys.ModeClass → Option Pool)
       (g : ∀ a : Bool × Slot × sys.ReqPol, sys.ReqInstr a.2.2.1),
-      cc.matchesSched (sys.singleCopySchedEquiv.symm (f, g)) ↔
-      (∀ a (ha : a ∈ Usup), f a = targetSup a ha) ∧
-      (∀ a (ha : a ∈ Ureq), g a = targetReq a ha) := by
-    intro f g
+      cc.matchesSched (sys.singleCopySchedEquiv.symm (f, m, g)) ↔
+      supModePred f m ∧ (∀ a (ha : a ∈ Ureq), g a = targetReq a ha) := by
+    intro f m g
     constructor
-    · rintro ⟨hs, hrl, hrr⟩
-      refine ⟨?_, ?_⟩
-      · intro a ha
-        rcases Finset.mem_image.mp ha with ⟨idx, _, rfl⟩
-        rw [htargetSup_eq idx]
-        exact hs idx
-      · intro a ha
-        rcases Finset.mem_image.mp ha with ⟨x, _, rfl⟩
-        rw [htargetReq_eq x]
-        cases x with
-        | inl idx =>
-          exact eq_of_heq ((hrl idx).trans (sys.castReqInstr_heq _ _).symm)
-        | inr idx =>
-          exact eq_of_heq ((hrr idx).trans (sys.castReqInstr_heq _ _).symm)
-    · rintro ⟨hf, hg⟩
-      refine ⟨?_, ?_, ?_⟩
-      · intro idx
-        have h1 := hf (supAddr idx) (Finset.mem_image.mpr ⟨idx, Finset.mem_univ _, rfl⟩)
-        rw [htargetSup_eq idx] at h1
-        exact h1
+    · rintro ⟨hmc, hsup, hrl, hrr⟩
+      refine ⟨⟨hmc, hsup⟩, fun a ha => ?_⟩
+      rcases Finset.mem_image.mp ha with ⟨x, _, rfl⟩
+      rw [htargetReq_eq x]
+      cases x with
+      | inl idx => exact eq_of_heq ((hrl idx).trans (sys.castReqInstr_heq _ _).symm)
+      | inr idx => exact eq_of_heq ((hrr idx).trans (sys.castReqInstr_heq _ _).symm)
+    · rintro ⟨⟨hmc, hsup⟩, hg⟩
+      refine ⟨hmc, hsup, ?_, ?_⟩
       · intro idx
         have h1 := hg (reqAddr (Sum.inl idx)) (Finset.mem_image.mpr ⟨Sum.inl idx, Finset.mem_univ _, rfl⟩)
         rw [htargetReq_eq (Sum.inl idx)] at h1
@@ -796,89 +964,44 @@ lemma sum_singleCopyProb_matching {σ : Sig18} {supW : sys.SupWords σ} (cc : sy
         have h1 := hg (reqAddr (Sum.inr idx)) (Finset.mem_image.mpr ⟨Sum.inr idx, Finset.mem_univ _, rfl⟩)
         rw [htargetReq_eq (Sum.inr idx)] at h1
         exact (heq_of_eq h1).trans (sys.castReqInstr_heq _ _)
-  -- Factor the double sum over `(f, g)` using `sum_pi_prob_eq_prod_subset` on BOTH factors!
-  have hfactor : ∀ (f : Slot × sys.SupPol → Pool)
-      (g : ∀ a : Bool × Slot × sys.ReqPol, sys.ReqInstr a.2.2.1),
-      (if cc.matchesSched (sys.singleCopySchedEquiv.symm (f, g))
-        then sys.singleCopyProb (sys.singleCopySchedEquiv.symm (f, g)) else 0) =
-      (if ∀ a (ha : a ∈ Usup), f a = targetSup a ha
-        then ∏ a : Slot × sys.SupPol, sys.supProb a.2.1 (f a) else 0) *
-      (if ∀ a (ha : a ∈ Ureq), g a = targetReq a ha
-        then ∏ a : Bool × Slot × sys.ReqPol, sys.reqProb a.2.2.1 (g a) else 0) := by
-    intro f g
-    have hprob_eq : sys.singleCopyProb (sys.singleCopySchedEquiv.symm (f, g)) =
+  -- Factor out the `g` request sum first:
+  have hfactorG : ∀ (f : Slot × sys.SupPol → Pool) (m : sys.ModeClass → Option Pool),
+      (∑ g : (∀ a : Bool × Slot × sys.ReqPol, sys.ReqInstr a.2.2.1),
+        if cc.matchesSched (sys.singleCopySchedEquiv.symm (f, m, g))
+        then sys.singleCopyProb (sys.singleCopySchedEquiv.symm (f, m, g)) else 0) =
+      (if supModePred f m then
         (∏ a : Slot × sys.SupPol, sys.supProb a.2.1 (f a)) *
-        (∏ a : Bool × Slot × sys.ReqPol, sys.reqProb a.2.2.1 (g a)) := rfl
-    rw [hprob_eq, hiff f g]
-    by_cases h1 : ∀ a (ha : a ∈ Usup), f a = targetSup a ha <;>
-    by_cases h2 : ∀ a (ha : a ∈ Ureq), g a = targetReq a ha <;>
-    split_ifs <;> first | rfl | exact (mul_zero _).symm | exact (zero_mul _).symm | tauto
-  simp_rw [hfactor, ← Finset.mul_sum, ← Finset.sum_mul]
-  rw [sum_pi_prob_eq_prod_subset (fun _ => Pool) (fun a k => sys.supProb a.2.1 k)
-        (fun a => sys.supProb_sum a.2.1 a.2.2) Usup targetSup,
-      sum_pi_prob_eq_prod_subset (fun a : Bool × Slot × sys.ReqPol => sys.ReqInstr a.2.2.1)
-        (fun a inst => sys.reqProb a.2.2.1 inst)
-        (fun a => sys.reqProb_sum a.2.2.1 a.2.2.2) Ureq targetReq]
-  -- Evaluate the first product = `supProbProd σ (altS cc.z)` and the second = `reqL * reqR`!
-  have hP1 : (∏ a ∈ Usup.attach, sys.supProb a.1.2.1 (targetSup a.1 a.2)) =
-      sys.supProbProd σ (sys.altS cc.z) := by
-    have hbij : (∏ a ∈ Usup.attach, sys.supProb a.1.2.1 (targetSup a.1 a.2)) =
-        ∏ idx : Fin (sys.leftSupMarks cc.rL).length,
-          sys.supProb ((sys.leftSupMarks cc.rL).get idx).2.1 ((sigToList σ).get (idx.cast cc.len_sup)).1 := by
-      refine Finset.prod_bij (fun a _ => Classical.choose (Finset.mem_image.mp a.2)) ?_ ?_ ?_ ?_
-      · intro _ _; exact Finset.mem_univ _
-      · intro a₁ _ a₂ _ hEq
-        have hs1 := (Classical.choose_spec (Finset.mem_image.mp a₁.2)).2
-        have hs2 := (Classical.choose_spec (Finset.mem_image.mp a₂.2)).2
-        exact Subtype.ext (hs1.symm.trans ((congrArg supAddr hEq).trans hs2))
-      · intro idx _
-        refine ⟨⟨supAddr idx, Finset.mem_image.mpr ⟨idx, Finset.mem_univ _, rfl⟩⟩, Finset.mem_attach _ _, ?_⟩
-        exact hsupAddr_inj (Classical.choose_spec (Finset.mem_image.mp
-          (Finset.mem_image.mpr ⟨idx, Finset.mem_univ _, rfl⟩ : supAddr idx ∈ Usup))).2
-      · intro a _
-        have hspec := (Classical.choose_spec (Finset.mem_image.mp a.2)).2
-        dsimp [targetSup]
-        have hpol_eq : a.1.2.1 = ((sys.leftSupMarks cc.rL).get (Classical.choose (Finset.mem_image.mp a.2))).2.1 :=
-          (congrArg (fun x : Slot × sys.SupPol => x.2.1) hspec).symm
-        rw [hpol_eq]
-        simp only [List.get_eq_getElem]
-    rw [hbij]
-    -- Match `∏ idx` with `foldl` in `supProbProd`!
-    have hlenS : (sigToList σ).length = (sys.altS cc.z).length := by
-      have hc := congrArg List.length (sys.altCompat cc.z)
-      simp only [List.length_map] at hc; exact hc
-    have hpolS : ∀ idx : Fin (sys.leftSupMarks cc.rL).length,
-        ((sys.leftSupMarks cc.rL).get idx).2.1 =
-        ((sys.altS cc.z).get (idx.cast (cc.len_sup.trans hlenS))).1 := by
-      intro idx
-      have hS := (Finset.mem_filter.mp cc.hrL).2.1
-      have h1 : ((sys.leftSupMarks cc.rL).map Prod.snd)[idx.val]? = (sys.altS cc.z)[idx.val]? := by rw [hS]
-      have hlt1 : idx.val < (sys.leftSupMarks cc.rL).length := idx.isLt
-      have hlt2 : idx.val < (sys.altS cc.z).length := (cc.len_sup.trans hlenS) ▸ idx.isLt
-      simp [hlt1, hlt2] at h1
-      exact congrArg Prod.fst h1
-    simp_rw [hpolS]
-    have hfold_eq : ∀ (l : List (Typ × (Pol × Role))) (acc : ℝ),
-        l.foldl (fun a p => a * sys.supProb p.2.1 p.1.1) acc =
-        acc * ∏ i : Fin l.length, sys.supProb (l.get i).2.1 (l.get i).1.1 := by
-      intro l
-      induction l with
-      | nil => intro acc; simp
-      | cons x xs ih =>
-        intro acc
-        rw [List.foldl_cons, ih]
-        have hprod : (∏ i : Fin (x :: xs).length, sys.supProb ((x :: xs).get i).2.1 ((x :: xs).get i).1.1) =
-            sys.supProb x.2.1 x.1.1 * ∏ i : Fin xs.length, sys.supProb (xs.get i).2.1 (xs.get i).1.1 :=
-          Fin.prod_univ_succ (n := xs.length)
-            (fun i => sys.supProb ((x :: xs).get i).2.1 ((x :: xs).get i).1.1)
-        rw [hprod]
-        ring
-    unfold supProbProd
-    rw [hfold_eq, one_mul]
-    have hzlen : ((sigToList σ).zip (sys.altS cc.z)).length = (sys.leftSupMarks cc.rL).length := by
-      simp [cc.len_sup, hlenS]
-    symm
-    exact Fintype.prod_equiv (finCongr hzlen) _ _ fun i => by simp
+        (∏ c : sys.ModeClass,
+          sys.modeCondProb c (f (sys.modeSlot c, ⟨sys.modePartner c, sys.modePartner_isSup c⟩)) (m c))
+       else 0) *
+      (∏ a ∈ Ureq.attach, sys.reqProb a.1.2.2.1 (targetReq a.1 a.2)) := by
+    intro f m
+    have hstep : ∀ g : (∀ a : Bool × Slot × sys.ReqPol, sys.ReqInstr a.2.2.1),
+        (if cc.matchesSched (sys.singleCopySchedEquiv.symm (f, m, g))
+         then sys.singleCopyProb (sys.singleCopySchedEquiv.symm (f, m, g)) else 0) =
+        (if supModePred f m then
+          (∏ a : Slot × sys.SupPol, sys.supProb a.2.1 (f a)) *
+          (∏ c : sys.ModeClass,
+            sys.modeCondProb c (f (sys.modeSlot c, ⟨sys.modePartner c, sys.modePartner_isSup c⟩)) (m c))
+         else 0) *
+        (if ∀ a (ha : a ∈ Ureq), g a = targetReq a ha
+         then ∏ a : Bool × Slot × sys.ReqPol, sys.reqProb a.2.2.1 (g a) else 0) := by
+      intro g
+      have hprob : sys.singleCopyProb (sys.singleCopySchedEquiv.symm (f, m, g)) =
+          ((∏ a : Slot × sys.SupPol, sys.supProb a.2.1 (f a)) *
+           (∏ c : sys.ModeClass,
+             sys.modeCondProb c (f (sys.modeSlot c, ⟨sys.modePartner c, sys.modePartner_isSup c⟩)) (m c))) *
+          (∏ a : Bool × Slot × sys.ReqPol, sys.reqProb a.2.2.1 (g a)) := rfl
+      rw [hprob, hiff f m g]
+      by_cases h1 : supModePred f m <;>
+      by_cases h2 : ∀ a (ha : a ∈ Ureq), g a = targetReq a ha <;>
+      split_ifs <;> first | rfl | exact (mul_zero _).symm | exact (zero_mul _).symm | tauto
+    simp_rw [hstep, ← Finset.mul_sum]
+    rw [sum_pi_prob_eq_prod_subset (fun a : Bool × Slot × sys.ReqPol => sys.ReqInstr a.2.2.1)
+      (fun a inst => sys.reqProb a.2.2.1 inst)
+      (fun a => sys.reqProb_sum a.2.2.1 a.2.2.2) Ureq targetReq]
+  simp_rw [hfactorG, ← Finset.sum_mul]
+  -- Evaluate the request product `hP2`:
   have hP2 : (∏ a ∈ Ureq.attach, sys.reqProb a.1.2.2.1 (targetReq a.1 a.2)) =
       (∏ idx : Fin (sys.altT cc.z).length, sys.reqProb ((sys.altT cc.z).get idx).1 (sys.altReqL cc.z idx).1) *
       (∏ idx : Fin (sys.altT' cc.z).length, sys.reqProb ((sys.altT' cc.z).get idx).1 (sys.altReqR cc.z idx).1) := by
@@ -904,31 +1027,543 @@ lemma sum_singleCopyProb_matching {σ : Sig18} {supW : sys.SupWords σ} (cc : sy
         exact aux _ _ hspec _
     rw [hbij, Fintype.prod_sum_type]
     congr 1
-    · refine Finset.prod_congr rfl fun idx _ => ?_
-      exact sys.reqProb_castReqInstr _ _
-    · refine Finset.prod_congr rfl fun idx _ => ?_
-      exact sys.reqProb_castReqInstr _ _
+    · refine Finset.prod_congr rfl fun idx _ => sys.reqProb_castReqInstr _ _
+    · refine Finset.prod_congr rfl fun idx _ => sys.reqProb_castReqInstr _ _
+  -- Now prove the supply+mode double sum equals `sys.altSupProb σ (sys.altMC cc.z) (sys.altS cc.z)`!
+  have hP1 : (∑ f : Slot × sys.SupPol → Pool, ∑ m : sys.ModeClass → Option Pool,
+      if supModePred f m then
+        (∏ a : Slot × sys.SupPol, sys.supProb a.2.1 (f a)) *
+        (∏ c : sys.ModeClass,
+          sys.modeCondProb c (f (sys.modeSlot c, ⟨sys.modePartner c, sys.modePartner_isSup c⟩)) (m c))
+      else 0) = sys.altSupProb σ (sys.altMC cc.z) (sys.altS cc.z) := by
+    have hMC : sys.leftModeCond cc.rL = sys.altMC cc.z := (Finset.mem_filter.mp cc.hrL).2.1
+    have hS : (sys.leftSupMarks cc.rL).map Prod.snd = sys.altS cc.z := (Finset.mem_filter.mp cc.hrL).2.2.1
+    have hsh := sys.leftModeCond_shape cc.rL
+    obtain ⟨mc, hmc⟩ : ∃ mc, sys.leftModeCond cc.rL = mc := ⟨_, rfl⟩
+    have hMC' : sys.altMC cc.z = mc := hMC.symm.trans hmc
+    rw [hMC']
+    rw [hmc] at hsh
+    cases mc with
+    | always =>
+      dsimp only at hsh
+      -- Every tag in `leftSupMarks cc.rL` is `.inl g`; mode is unconstrained so `∑ m` sums to 1!
+      have hsupAddr_pol : ∀ idx : Fin (sys.leftSupMarks cc.rL).length,
+          ∃ g : Pol, ((sys.leftSupMarks cc.rL).get idx).2.1 = .inl g ∧ sys.isSupPol g = true := by
+        intro idx
+        rcases hsh _ (List.get_mem _ idx) with ⟨g, hg⟩
+        have hp := sys.leftSupMarks_pol cc.rL _ (List.get_mem _ idx)
+        rw [hg] at hp
+        exact ⟨g, hg, hp.1⟩
+      let supAddr (idx : Fin (sys.leftSupMarks cc.rL).length) : Slot × sys.SupPol :=
+        (((sys.leftSupMarks cc.rL).get idx).1,
+         ⟨Classical.choose (hsupAddr_pol idx), (Classical.choose_spec (hsupAddr_pol idx)).2⟩)
+      have hsupAddr_inj : Function.Injective supAddr := by
+        intro i₁ i₂ hEq
+        have hslot : ((sys.leftSupMarks cc.rL).get i₁).1 = ((sys.leftSupMarks cc.rL).get i₂).1 := by
+          simpa [supAddr] using congrArg Prod.fst hEq
+        have hnodup := List.nodup_iff_injective_get.mp (sys.leftSupMarks_nodup_slot cc.rL)
+        have hfin := hnodup (by simpa using hslot :
+          ((sys.leftSupMarks cc.rL).map Prod.fst).get (i₁.cast (by simp)) =
+          ((sys.leftSupMarks cc.rL).map Prod.fst).get (i₂.cast (by simp)))
+        exact Fin.ext (by simpa using congrArg Fin.val hfin)
+      let Usup : Finset (Slot × sys.SupPol) := Finset.univ.image supAddr
+      let targetSup : ∀ a ∈ Usup, Pool := fun a ha =>
+        ((sigToList σ).get ((Classical.choose (Finset.mem_image.mp ha)).cast cc.len_sup)).1
+      have htargetSup_eq : ∀ idx : Fin (sys.leftSupMarks cc.rL).length,
+          targetSup (supAddr idx) (Finset.mem_image.mpr ⟨idx, Finset.mem_univ _, rfl⟩) =
+          ((sigToList σ).get (idx.cast cc.len_sup)).1 := by
+        intro idx
+        dsimp [targetSup]
+        have hi : Classical.choose (Finset.mem_image.mp
+            (Finset.mem_image.mpr ⟨idx, Finset.mem_univ _, rfl⟩ : supAddr idx ∈ Usup)) = idx :=
+          hsupAddr_inj (Classical.choose_spec (Finset.mem_image.mp
+            (Finset.mem_image.mpr ⟨idx, Finset.mem_univ _, rfl⟩ : supAddr idx ∈ Usup))).2
+        rw [hi]
+      have hpred_iff : ∀ f m, supModePred f m ↔ ∀ a (ha : a ∈ Usup), f a = targetSup a ha := by
+        intro f m
+        constructor
+        · rintro ⟨_, hsup⟩ a ha
+          rcases Finset.mem_image.mp ha with ⟨idx, _, rfl⟩
+          rw [htargetSup_eq idx]
+          have hi := hsup idx
+          dsimp only at hi
+          have hg := (Classical.choose_spec (hsupAddr_pol idx)).1
+          split at hi
+          · next g hsrc =>
+            have hg_eq : g = Classical.choose (hsupAddr_pol idx) := Sum.inl.inj (hsrc.symm.trans hg)
+            subst hg_eq; exact hi
+          · next c hsrc => rw [hg] at hsrc; cases hsrc
+        · intro hf
+          refine ⟨by simp [hmc, modeMatches], fun idx => ?_⟩
+          have h1 := hf (supAddr idx) (Finset.mem_image.mpr ⟨idx, Finset.mem_univ _, rfl⟩)
+          rw [htargetSup_eq idx] at h1
+          dsimp only
+          have hg := (Classical.choose_spec (hsupAddr_pol idx)).1
+          split
+          · next g hsrc =>
+            have hg_eq : g = Classical.choose (hsupAddr_pol idx) := Sum.inl.inj (hsrc.symm.trans hg)
+            subst hg_eq; exact h1
+          · next c hsrc => rw [hg] at hsrc; cases hsrc
+      have hinnerM : ∀ f : Slot × sys.SupPol → Pool,
+          (∑ m : sys.ModeClass → Option Pool,
+            if supModePred f m then
+              (∏ a : Slot × sys.SupPol, sys.supProb a.2.1 (f a)) *
+              (∏ c : sys.ModeClass,
+                sys.modeCondProb c (f (sys.modeSlot c, ⟨sys.modePartner c, sys.modePartner_isSup c⟩)) (m c))
+            else 0) =
+          if ∀ a (ha : a ∈ Usup), f a = targetSup a ha
+          then ∏ a : Slot × sys.SupPol, sys.supProb a.2.1 (f a) else 0 := by
+        intro f
+        simp_rw [hpred_iff f]
+        by_cases hf : ∀ a (ha : a ∈ Usup), f a = targetSup a ha
+        · simp_rw [show (∀ a (ha : a ∈ Usup), f a = targetSup a ha) ↔ True from iff_true_intro hf, ite_true]
+          rw [← Finset.mul_sum, ← Fintype.prod_sum]
+          have hone : (∏ c : sys.ModeClass,
+              ∑ ol : Option Pool, sys.modeCondProb c (f (sys.modeSlot c, ⟨sys.modePartner c, sys.modePartner_isSup c⟩)) ol) = 1 :=
+            Finset.prod_eq_one fun c _ => sys.sum_modeCondProb c _
+          rw [hone, mul_one]
+        · simp_rw [show (∀ a (ha : a ∈ Usup), f a = targetSup a ha) ↔ False from iff_false_intro hf, ite_false, Finset.sum_const_zero]
+      simp_rw [hinnerM]
+      rw [sum_pi_prob_eq_prod_subset (fun _ => Pool) (fun a k => sys.supProb a.2.1 k)
+        (fun a => sys.supProb_sum a.2.1 a.2.2) Usup targetSup]
+      have hbij : (∏ a ∈ Usup.attach, sys.supProb a.1.2.1 (targetSup a.1 a.2)) =
+          ∏ idx : Fin (sys.leftSupMarks cc.rL).length,
+            (match ((sys.leftSupMarks cc.rL).get idx).2.1 with
+             | .inl g => sys.supProb g ((sigToList σ).get (idx.cast cc.len_sup)).1
+             | .inr _ => 0) := by
+        refine Finset.prod_bij (fun a _ => Classical.choose (Finset.mem_image.mp a.2)) ?_ ?_ ?_ ?_
+        · intro _ _; exact Finset.mem_univ _
+        · intro a₁ _ a₂ _ hEq
+          have hs1 := (Classical.choose_spec (Finset.mem_image.mp a₁.2)).2
+          have hs2 := (Classical.choose_spec (Finset.mem_image.mp a₂.2)).2
+          exact Subtype.ext (hs1.symm.trans ((congrArg supAddr hEq).trans hs2))
+        · intro idx _
+          refine ⟨⟨supAddr idx, Finset.mem_image.mpr ⟨idx, Finset.mem_univ _, rfl⟩⟩, Finset.mem_attach _ _, ?_⟩
+          exact hsupAddr_inj (Classical.choose_spec (Finset.mem_image.mp
+            (Finset.mem_image.mpr ⟨idx, Finset.mem_univ _, rfl⟩ : supAddr idx ∈ Usup))).2
+        · intro a _
+          have hspec := (Classical.choose_spec (Finset.mem_image.mp a.2)).2
+          dsimp [targetSup]
+          set idx := Classical.choose (Finset.mem_image.mp a.2)
+          have hpol_eq : a.1.2.1 = Classical.choose (hsupAddr_pol idx) :=
+            (congrArg (fun x : Slot × sys.SupPol => x.2.1) hspec).symm
+          have hsrc_eq := (Classical.choose_spec (hsupAddr_pol idx)).1
+          rw [hpol_eq]
+          split
+          · next g hsrc =>
+            have hg : Classical.choose (hsupAddr_pol idx) = g := Sum.inl.inj (hsrc_eq.symm.trans hsrc)
+            rw [hg]
+          · next c hsrc => exact absurd (hsrc_eq.symm.trans hsrc) (by simp)
+      rw [hbij]
+      have hlenS : (sigToList σ).length = (sys.altS cc.z).length := by
+        have hc := congrArg List.length (sys.altCompat cc.z)
+        simp only [List.length_map] at hc; exact hc
+      have hsrcS : ∀ idx : Fin (sys.leftSupMarks cc.rL).length,
+          ((sys.leftSupMarks cc.rL).get idx).2.1 =
+          ((sys.altS cc.z).get (idx.cast (cc.len_sup.trans hlenS))).1 := by
+        intro idx
+        have h1 : ((sys.leftSupMarks cc.rL).map Prod.snd)[idx.val]? = (sys.altS cc.z)[idx.val]? := by rw [hS]
+        have hlt1 : idx.val < (sys.leftSupMarks cc.rL).length := idx.isLt
+        have hlt2 : idx.val < (sys.altS cc.z).length := (cc.len_sup.trans hlenS) ▸ idx.isLt
+        simp [hlt1, hlt2] at h1
+        exact congrArg Prod.fst h1
+      simp_rw [hsrcS]
+      have hfold_eq : ∀ (F : Typ × (SupSrc sys.ModeClass × Role) → ℝ)
+          (l : List (Typ × (SupSrc sys.ModeClass × Role))) (acc : ℝ),
+          l.foldl (fun a p => a * F p) acc =
+          acc * ∏ i : Fin l.length, F (l.get i) := by
+        intro F l
+        induction l with
+        | nil => intro acc; simp
+        | cons x xs ih =>
+          intro acc
+          rw [List.foldl_cons, ih]
+          have hprod : (∏ i : Fin (x :: xs).length, F ((x :: xs).get i)) =
+              F x * (∏ i : Fin xs.length, F (xs.get i)) :=
+            Fin.prod_univ_succ (n := xs.length) (fun i : Fin (xs.length + 1) => F ((x :: xs).get i))
+          rw [hprod]; ring
+      unfold altSupProb; dsimp only
+      rw [hfold_eq, one_mul]
+      have hzlen : ((sigToList σ).zip (sys.altS cc.z)).length = (sys.leftSupMarks cc.rL).length := by
+        simp [cc.len_sup, hlenS]
+      symm
+      exact Fintype.prod_equiv (finCongr hzlen) _ _ fun i => by
+        simp only [finCongr_apply, List.get_eq_getElem, List.getElem_zip, Fin.val_cast]; rfl
+    | off c =>
+      dsimp only at hsh
+      let a0 : Slot × sys.SupPol := (sys.modeSlot c, ⟨sys.modePartner c, sys.modePartner_isSup c⟩)
+      rcases hsh with hnil | ⟨r0, hsingle⟩
+      · -- Case `off c`, `leftSupMarks = []`: `m c = none`, `f` unconstrained!
+        have hlen0 : (sigToList σ).length = 0 := by have := cc.len_sup; rw [hnil] at this; exact this.symm
+        have hsig0 : sigToList σ = [] := List.eq_nil_of_length_eq_zero hlen0
+        have hS0 : sys.altS cc.z = [] := by rw [← hS, hnil]; rfl
+        have hpred : ∀ f m, supModePred f m ↔ m c = none := by
+          intro f m
+          constructor
+          · rintro ⟨h1, _⟩; simpa [hmc, modeMatches] using h1
+          · intro h1; refine ⟨by simpa [hmc, modeMatches] using h1, fun idx => ?_⟩
+            have hlen_zero : (sys.leftSupMarks cc.rL).length = 0 := by rw [hnil]; rfl
+            exact absurd idx.isLt (by omega)
+        simp_rw [hpred]
+        trans (∑ f : Slot × sys.SupPol → Pool,
+            (∏ a : Slot × sys.SupPol, sys.supProb a.2.1 (f a)) * sys.modeCondProb c (f a0) none)
+        · refine Finset.sum_congr rfl fun f _ => ?_
+          have hite : ∀ m : sys.ModeClass → Option Pool,
+              (if m c = none then
+                (∏ a : Slot × sys.SupPol, sys.supProb a.2.1 (f a)) *
+                (∏ c' : sys.ModeClass,
+                  sys.modeCondProb c' (f (sys.modeSlot c', ⟨sys.modePartner c', sys.modePartner_isSup c'⟩)) (m c'))
+               else 0) =
+              (∏ a : Slot × sys.SupPol, sys.supProb a.2.1 (f a)) *
+              (if m c = none then
+                ∏ c' : sys.ModeClass,
+                  sys.modeCondProb c' (f (sys.modeSlot c', ⟨sys.modePartner c', sys.modePartner_isSup c'⟩)) (m c')
+               else 0) := by intro m; split_ifs <;> simp
+          simp_rw [hite, ← Finset.mul_sum]
+          rw [sum_pi_prob_singleton
+            (fun c' ol => sys.modeCondProb c' (f (sys.modeSlot c', ⟨sys.modePartner c', sys.modePartner_isSup c'⟩)) ol)
+            (fun c' => sys.sum_modeCondProb c' _) c none]
+        · rw [sum_pi_prob_weighted_coord (fun a k => sys.supProb a.2.1 k)
+            (fun a => sys.supProb_sum a.2.1 a.2.2) a0 (fun k => sys.modeCondProb c k none)]
+          unfold altSupProb; dsimp only
+          rw [hsig0, hS0]
+          exact sys.sum_supProb_mul_modeCondProb_none c
+      · -- Case `off c`, `leftSupMarks = [(modeSlot c, .inl (modePartner c), r0)]`: `m c = none`, `f a0 = k0`!
+        have hlen1 : (sigToList σ).length = 1 := by have := cc.len_sup; rw [hsingle] at this; exact this.symm
+        rcases List.length_eq_one_iff.mp hlen1 with ⟨s0, hsig⟩
+        have hS1 : sys.altS cc.z = [(.inl (sys.modePartner c), r0)] := by rw [← hS, hsingle]; rfl
+        have hpred : ∀ f m, supModePred f m ↔ f a0 = s0.1 ∧ m c = none := by
+          intro f m
+          constructor
+          · rintro ⟨h1, h2⟩
+            refine ⟨?_, by simpa [hmc, modeMatches] using h1⟩
+            have hpos : 0 < (sys.leftSupMarks cc.rL).length := by rw [hsingle]; simp
+            have hi := h2 ⟨0, hpos⟩
+            dsimp only at hi
+            have hk0 : ((sigToList σ).get ((⟨0, hpos⟩ : Fin _).cast cc.len_sup)).1 = s0.1 := by
+              have aux : ∀ (l : List Typ) (hl : l = [s0]) (i : Fin l.length), i.val = 0 → (l.get i).1 = s0.1 := by
+                rintro _ rfl ⟨i, hi⟩ h0; subst h0; rfl
+              exact aux _ hsig _ rfl
+            rw [hk0] at hi
+            have htag0 : (sys.leftSupMarks cc.rL).get ⟨0, hpos⟩ = (sys.modeSlot c, .inl (sys.modePartner c), r0) := by
+              have aux : ∀ (l : List (SupTag sys.ModeClass)) (hl : l = [(sys.modeSlot c, .inl (sys.modePartner c), r0)])
+                  (h : 0 < l.length), l.get ⟨0, h⟩ = (sys.modeSlot c, .inl (sys.modePartner c), r0) := by
+                rintro _ rfl _; rfl
+              exact aux _ hsingle hpos
+            have hfst0 : ((sys.leftSupMarks cc.rL).get ⟨0, hpos⟩).1 = sys.modeSlot c := congrArg Prod.fst htag0
+            have hsnd0 : ((sys.leftSupMarks cc.rL).get ⟨0, hpos⟩).2.1 = .inl (sys.modePartner c) :=
+              congrArg (fun x => x.2.1) htag0
+            split at hi
+            · next g hsrc =>
+              have hg_eq : g = sys.modePartner c := Sum.inl.inj (hsrc.symm.trans hsnd0)
+              subst hg_eq
+              have harg : (((sys.leftSupMarks cc.rL).get ⟨0, hpos⟩).1, (⟨sys.modePartner c, _⟩ : sys.SupPol)) = a0 :=
+                Prod.ext hfst0 (Subtype.ext rfl)
+              rwa [harg] at hi
+            · next c' hsrc => rw [hsnd0] at hsrc; cases hsrc
+          · rintro ⟨hf0, hm0⟩
+            refine ⟨by simpa [hmc, modeMatches] using hm0, fun idx => ?_⟩
+            have hlen_one : (sys.leftSupMarks cc.rL).length = 1 := by rw [hsingle]; rfl
+            have hidx0 : idx.val = 0 := by have := idx.isLt; omega
+            have hk0 : ((sigToList σ).get (idx.cast cc.len_sup)).1 = s0.1 := by
+              have aux : ∀ (l : List Typ) (hl : l = [s0]) (i : Fin l.length), i.val = 0 → (l.get i).1 = s0.1 := by
+                rintro _ rfl ⟨i, hi⟩ h0; subst h0; rfl
+              exact aux _ hsig _ hidx0
+            have htag0 : (sys.leftSupMarks cc.rL).get idx = (sys.modeSlot c, .inl (sys.modePartner c), r0) := by
+              have aux : ∀ (l : List (SupTag sys.ModeClass)) (hl : l = [(sys.modeSlot c, .inl (sys.modePartner c), r0)])
+                  (i : Fin l.length), i.val = 0 → l.get i = (sys.modeSlot c, .inl (sys.modePartner c), r0) := by
+                rintro _ rfl ⟨i, hi⟩ h0; subst h0; rfl
+              exact aux _ hsingle idx hidx0
+            have hfst0 : ((sys.leftSupMarks cc.rL).get idx).1 = sys.modeSlot c := congrArg Prod.fst htag0
+            have hsnd0 : ((sys.leftSupMarks cc.rL).get idx).2.1 = .inl (sys.modePartner c) :=
+              congrArg (fun x => x.2.1) htag0
+            dsimp only; rw [hk0]
+            split
+            · next g hsrc =>
+              have hg_eq : g = sys.modePartner c := Sum.inl.inj (hsrc.symm.trans hsnd0)
+              subst hg_eq
+              have harg : (((sys.leftSupMarks cc.rL).get idx).1, (⟨sys.modePartner c, _⟩ : sys.SupPol)) = a0 :=
+                Prod.ext hfst0 (Subtype.ext rfl)
+              rwa [harg]
+            · next c' hsrc => rw [hsnd0] at hsrc; cases hsrc
+        simp_rw [hpred]
+        trans (∑ f : Slot × sys.SupPol → Pool,
+            (if f a0 = s0.1 then ∏ a : Slot × sys.SupPol, sys.supProb a.2.1 (f a) else 0) *
+            sys.modeCondProb c s0.1 none)
+        · refine Finset.sum_congr rfl fun f _ => ?_
+          by_cases hf : f a0 = s0.1
+          · simp only [hf, true_and, ↓reduceIte]
+            have hite : ∀ m : sys.ModeClass → Option Pool,
+                (if m c = none then
+                  (∏ a : Slot × sys.SupPol, sys.supProb a.2.1 (f a)) *
+                  (∏ c' : sys.ModeClass,
+                    sys.modeCondProb c' (f (sys.modeSlot c', ⟨sys.modePartner c', sys.modePartner_isSup c'⟩)) (m c'))
+                 else 0) =
+                (∏ a : Slot × sys.SupPol, sys.supProb a.2.1 (f a)) *
+                (if m c = none then
+                  ∏ c' : sys.ModeClass,
+                    sys.modeCondProb c' (f (sys.modeSlot c', ⟨sys.modePartner c', sys.modePartner_isSup c'⟩)) (m c')
+                 else 0) := by intro m; split_ifs <;> simp
+            simp_rw [hite, ← Finset.mul_sum]
+            rw [sum_pi_prob_singleton
+              (fun c' ol => sys.modeCondProb c' (f (sys.modeSlot c', ⟨sys.modePartner c', sys.modePartner_isSup c'⟩)) ol)
+              (fun c' => sys.sum_modeCondProb c' _) c none]
+            change _ = (∏ a : Slot × sys.SupPol, sys.supProb a.2.1 (f a)) * sys.modeCondProb c s0.1 none
+            rw [show f (sys.modeSlot c, ⟨sys.modePartner c, sys.modePartner_isSup c⟩) = s0.1 from hf]
+          · simp [hf]
+        · rw [← Finset.sum_mul, sum_pi_prob_singleton (fun a k => sys.supProb a.2.1 k)
+            (fun a => sys.supProb_sum a.2.1 a.2.2) a0 s0.1]
+          unfold altSupProb; dsimp only
+          rw [hsig, hS1]
+          exact sys.supProb_mul_modeCondProb_none c s0.1
+    | on c =>
+      dsimp only at hsh
+      let a0 : Slot × sys.SupPol := (sys.modeSlot c, ⟨sys.modePartner c, sys.modePartner_isSup c⟩)
+      rcases hsh with hsingle | ⟨sl1, r1, hpair⟩
+      · -- Case `on c`, `leftSupMarks = [(modeSlot c, .inl (modePartner c), false)]`: `f a0 = k0`, `(m c).isSome = true`!
+        have hlen1 : (sigToList σ).length = 1 := by have := cc.len_sup; rw [hsingle] at this; exact this.symm
+        rcases List.length_eq_one_iff.mp hlen1 with ⟨s0, hsig⟩
+        have hS1 : sys.altS cc.z = [(.inl (sys.modePartner c), false)] := by rw [← hS, hsingle]; rfl
+        have hpred : ∀ f m, supModePred f m ↔ f a0 = s0.1 ∧ (m c).isSome = true := by
+          intro f m
+          constructor
+          · rintro ⟨h1, h2⟩
+            refine ⟨?_, by simpa [hmc, modeMatches] using h1⟩
+            have hpos : 0 < (sys.leftSupMarks cc.rL).length := by rw [hsingle]; simp
+            have hi := h2 ⟨0, hpos⟩
+            dsimp only at hi
+            have hk0 : ((sigToList σ).get ((⟨0, hpos⟩ : Fin _).cast cc.len_sup)).1 = s0.1 := by
+              have aux : ∀ (l : List Typ) (hl : l = [s0]) (i : Fin l.length), i.val = 0 → (l.get i).1 = s0.1 := by
+                rintro _ rfl ⟨i, hi⟩ h0; subst h0; rfl
+              exact aux _ hsig _ rfl
+            rw [hk0] at hi
+            have htag0 : (sys.leftSupMarks cc.rL).get ⟨0, hpos⟩ = (sys.modeSlot c, .inl (sys.modePartner c), false) := by
+              have aux : ∀ (l : List (SupTag sys.ModeClass)) (hl : l = [(sys.modeSlot c, .inl (sys.modePartner c), false)])
+                  (h : 0 < l.length), l.get ⟨0, h⟩ = (sys.modeSlot c, .inl (sys.modePartner c), false) := by
+                rintro _ rfl _; rfl
+              exact aux _ hsingle hpos
+            have hfst0 : ((sys.leftSupMarks cc.rL).get ⟨0, hpos⟩).1 = sys.modeSlot c := congrArg Prod.fst htag0
+            have hsnd0 : ((sys.leftSupMarks cc.rL).get ⟨0, hpos⟩).2.1 = .inl (sys.modePartner c) :=
+              congrArg (fun x => x.2.1) htag0
+            split at hi
+            · next g hsrc =>
+              have hg_eq : g = sys.modePartner c := Sum.inl.inj (hsrc.symm.trans hsnd0)
+              subst hg_eq
+              have harg : (((sys.leftSupMarks cc.rL).get ⟨0, hpos⟩).1, (⟨sys.modePartner c, _⟩ : sys.SupPol)) = a0 :=
+                Prod.ext hfst0 (Subtype.ext rfl)
+              rwa [harg] at hi
+            · next c' hsrc => rw [hsnd0] at hsrc; cases hsrc
+          · rintro ⟨hf0, hm0⟩
+            refine ⟨by simpa [hmc, modeMatches] using hm0, fun idx => ?_⟩
+            have hlen_one : (sys.leftSupMarks cc.rL).length = 1 := by rw [hsingle]; rfl
+            have hidx0 : idx.val = 0 := by have := idx.isLt; omega
+            have hk0 : ((sigToList σ).get (idx.cast cc.len_sup)).1 = s0.1 := by
+              have aux : ∀ (l : List Typ) (hl : l = [s0]) (i : Fin l.length), i.val = 0 → (l.get i).1 = s0.1 := by
+                rintro _ rfl ⟨i, hi⟩ h0; subst h0; rfl
+              exact aux _ hsig _ hidx0
+            have htag0 : (sys.leftSupMarks cc.rL).get idx = (sys.modeSlot c, .inl (sys.modePartner c), false) := by
+              have aux : ∀ (l : List (SupTag sys.ModeClass)) (hl : l = [(sys.modeSlot c, .inl (sys.modePartner c), false)])
+                  (i : Fin l.length), i.val = 0 → l.get i = (sys.modeSlot c, .inl (sys.modePartner c), false) := by
+                rintro _ rfl ⟨i, hi⟩ h0; subst h0; rfl
+              exact aux _ hsingle idx hidx0
+            have hfst0 : ((sys.leftSupMarks cc.rL).get idx).1 = sys.modeSlot c := congrArg Prod.fst htag0
+            have hsnd0 : ((sys.leftSupMarks cc.rL).get idx).2.1 = .inl (sys.modePartner c) :=
+              congrArg (fun x => x.2.1) htag0
+            dsimp only; rw [hk0]
+            split
+            · next g hsrc =>
+              have hg_eq : g = sys.modePartner c := Sum.inl.inj (hsrc.symm.trans hsnd0)
+              subst hg_eq
+              have harg : (((sys.leftSupMarks cc.rL).get idx).1, (⟨sys.modePartner c, _⟩ : sys.SupPol)) = a0 :=
+                Prod.ext hfst0 (Subtype.ext rfl)
+              rwa [harg]
+            · next c' hsrc => rw [hsnd0] at hsrc; cases hsrc
+        simp_rw [hpred]
+        trans (∑ f : Slot × sys.SupPol → Pool,
+            (if f a0 = s0.1 then ∏ a : Slot × sys.SupPol, sys.supProb a.2.1 (f a) else 0) *
+            (∑ l : Pool, sys.modeCondProb c s0.1 (some l)))
+        · refine Finset.sum_congr rfl fun f _ => ?_
+          by_cases hf : f a0 = s0.1
+          · simp only [hf, true_and, ↓reduceIte]
+            have hite : ∀ m : sys.ModeClass → Option Pool,
+                (if (m c).isSome = true then
+                  (∏ a : Slot × sys.SupPol, sys.supProb a.2.1 (f a)) *
+                  (∏ c' : sys.ModeClass,
+                    sys.modeCondProb c' (f (sys.modeSlot c', ⟨sys.modePartner c', sys.modePartner_isSup c'⟩)) (m c'))
+                 else 0) =
+                (∏ a : Slot × sys.SupPol, sys.supProb a.2.1 (f a)) *
+                (if (m c).isSome = true then
+                  ∏ c' : sys.ModeClass,
+                    sys.modeCondProb c' (f (sys.modeSlot c', ⟨sys.modePartner c', sys.modePartner_isSup c'⟩)) (m c')
+                 else 0) := by intro m; split_ifs <;> simp
+            simp_rw [hite, ← Finset.mul_sum]
+            rw [sum_pi_prob_singleton_isSome
+              (fun c' ol => sys.modeCondProb c' (f (sys.modeSlot c', ⟨sys.modePartner c', sys.modePartner_isSup c'⟩)) ol)
+              (fun c' => sys.sum_modeCondProb c' _) c]
+            rw [show f (sys.modeSlot c, ⟨sys.modePartner c, sys.modePartner_isSup c⟩) = s0.1 from hf]
+          · simp [hf]
+        · rw [← Finset.sum_mul, sum_pi_prob_singleton (fun a k => sys.supProb a.2.1 k)
+            (fun a => sys.supProb_sum a.2.1 a.2.2) a0 s0.1]
+          unfold altSupProb; dsimp only
+          rw [hsig, hS1]
+          exact sys.supProb_mul_sum_modeCondProb_some c s0.1
+      · -- Case `on c`, `leftSupMarks = [(modeSlot c, .inl (modePartner c), true), (sl1, .inr c, r1)]`: `f a0 = k0`, `m c = some k1`!
+        have hlen2 : (sigToList σ).length = 2 := by have := cc.len_sup; rw [hpair] at this; exact this.symm
+        rcases List.length_eq_two.mp hlen2 with ⟨s0, s1, hsig⟩
+        have hS2 : sys.altS cc.z = [(.inl (sys.modePartner c), true), (.inr c, r1)] := by
+          rw [← hS, hpair]; rfl
+        have hpred : ∀ f m, supModePred f m ↔ f a0 = s0.1 ∧ m c = some s1.1 := by
+          intro f m
+          constructor
+          · rintro ⟨_, h2⟩
+            have hpos0 : 0 < (sys.leftSupMarks cc.rL).length := by rw [hpair]; simp
+            have hpos1 : 1 < (sys.leftSupMarks cc.rL).length := by rw [hpair]; simp
+            have hi0 := h2 ⟨0, hpos0⟩
+            have hi1 := h2 ⟨1, hpos1⟩
+            dsimp only at hi0 hi1
+            have hk0 : ((sigToList σ).get ((⟨0, hpos0⟩ : Fin _).cast cc.len_sup)).1 = s0.1 := by
+              have aux : ∀ (l : List Typ) (hl : l = [s0, s1]) (i : Fin l.length), i.val = 0 → (l.get i).1 = s0.1 := by
+                rintro _ rfl ⟨i, hi⟩ h0; subst h0; rfl
+              exact aux _ hsig _ rfl
+            have hk1 : ((sigToList σ).get ((⟨1, hpos1⟩ : Fin _).cast cc.len_sup)).1 = s1.1 := by
+              have aux : ∀ (l : List Typ) (hl : l = [s0, s1]) (i : Fin l.length), i.val = 1 → (l.get i).1 = s1.1 := by
+                rintro _ rfl ⟨i, hi⟩ h1; subst h1; rfl
+              exact aux _ hsig _ rfl
+            rw [hk0] at hi0; rw [hk1] at hi1
+            have htag0 : (sys.leftSupMarks cc.rL).get ⟨0, hpos0⟩ = (sys.modeSlot c, .inl (sys.modePartner c), true) := by
+              have aux : ∀ (l : List (SupTag sys.ModeClass))
+                  (hl : l = [(sys.modeSlot c, .inl (sys.modePartner c), true), (sl1, .inr c, r1)])
+                  (h : 0 < l.length), l.get ⟨0, h⟩ = (sys.modeSlot c, .inl (sys.modePartner c), true) := by
+                rintro _ rfl _; rfl
+              exact aux _ hpair hpos0
+            have htag1 : (sys.leftSupMarks cc.rL).get ⟨1, hpos1⟩ = (sl1, .inr c, r1) := by
+              have aux : ∀ (l : List (SupTag sys.ModeClass))
+                  (hl : l = [(sys.modeSlot c, .inl (sys.modePartner c), true), (sl1, .inr c, r1)])
+                  (h : 1 < l.length), l.get ⟨1, h⟩ = (sl1, .inr c, r1) := by
+                rintro _ rfl _; rfl
+              exact aux _ hpair hpos1
+            have hfst0 : ((sys.leftSupMarks cc.rL).get ⟨0, hpos0⟩).1 = sys.modeSlot c := congrArg Prod.fst htag0
+            have hsnd0 : ((sys.leftSupMarks cc.rL).get ⟨0, hpos0⟩).2.1 = .inl (sys.modePartner c) :=
+              congrArg (fun x => x.2.1) htag0
+            have hsnd1 : ((sys.leftSupMarks cc.rL).get ⟨1, hpos1⟩).2.1 = .inr c :=
+              congrArg (fun x => x.2.1) htag1
+            refine ⟨?_, ?_⟩
+            · split at hi0
+              · next g hsrc =>
+                have hg_eq : g = sys.modePartner c := Sum.inl.inj (hsrc.symm.trans hsnd0)
+                subst hg_eq
+                have harg : (((sys.leftSupMarks cc.rL).get ⟨0, hpos0⟩).1, (⟨sys.modePartner c, _⟩ : sys.SupPol)) = a0 :=
+                  Prod.ext hfst0 (Subtype.ext rfl)
+                rwa [harg] at hi0
+              · next c' hsrc => rw [hsnd0] at hsrc; cases hsrc
+            · split at hi1
+              · next g hsrc => rw [hsnd1] at hsrc; cases hsrc
+              · next c' hsrc =>
+                have hc_eq : c' = c := Sum.inr.inj (hsrc.symm.trans hsnd1)
+                subst hc_eq; exact hi1
+          · rintro ⟨hf0, hm1⟩
+            refine ⟨by simp [hmc, modeMatches, hm1], fun idx => ?_⟩
+            have hlen_two : (sys.leftSupMarks cc.rL).length = 2 := by rw [hpair]; rfl
+            have hlt2 : idx.val < 2 := by have := idx.isLt; omega
+            have hcases : idx.val = 0 ∨ idx.val = 1 := by omega
+            rcases hcases with h0 | h1
+            · have hk0 : ((sigToList σ).get (idx.cast cc.len_sup)).1 = s0.1 := by
+                have aux : ∀ (l : List Typ) (hl : l = [s0, s1]) (i : Fin l.length), i.val = 0 → (l.get i).1 = s0.1 := by
+                  rintro _ rfl ⟨i, hi⟩ hi0; subst hi0; rfl
+                exact aux _ hsig _ h0
+              have htag0 : (sys.leftSupMarks cc.rL).get idx = (sys.modeSlot c, .inl (sys.modePartner c), true) := by
+                have aux : ∀ (l : List (SupTag sys.ModeClass))
+                    (hl : l = [(sys.modeSlot c, .inl (sys.modePartner c), true), (sl1, .inr c, r1)])
+                    (i : Fin l.length), i.val = 0 → l.get i = (sys.modeSlot c, .inl (sys.modePartner c), true) := by
+                  rintro _ rfl ⟨i, hi⟩ hi0; subst hi0; rfl
+                exact aux _ hpair idx h0
+              have hfst0 : ((sys.leftSupMarks cc.rL).get idx).1 = sys.modeSlot c := congrArg Prod.fst htag0
+              have hsnd0 : ((sys.leftSupMarks cc.rL).get idx).2.1 = .inl (sys.modePartner c) :=
+                congrArg (fun x => x.2.1) htag0
+              dsimp only; rw [hk0]
+              split
+              · next g hsrc =>
+                have hg_eq : g = sys.modePartner c := Sum.inl.inj (hsrc.symm.trans hsnd0)
+                subst hg_eq
+                have harg : (((sys.leftSupMarks cc.rL).get idx).1, (⟨sys.modePartner c, _⟩ : sys.SupPol)) = a0 :=
+                  Prod.ext hfst0 (Subtype.ext rfl)
+                rwa [harg]
+              · next c' hsrc => rw [hsnd0] at hsrc; cases hsrc
+            · have hk1 : ((sigToList σ).get (idx.cast cc.len_sup)).1 = s1.1 := by
+                have aux : ∀ (l : List Typ) (hl : l = [s0, s1]) (i : Fin l.length), i.val = 1 → (l.get i).1 = s1.1 := by
+                  rintro _ rfl ⟨i, hi⟩ hi1; subst hi1; rfl
+                exact aux _ hsig _ h1
+              have htag1 : (sys.leftSupMarks cc.rL).get idx = (sl1, .inr c, r1) := by
+                have aux : ∀ (l : List (SupTag sys.ModeClass))
+                    (hl : l = [(sys.modeSlot c, .inl (sys.modePartner c), true), (sl1, .inr c, r1)])
+                    (i : Fin l.length), i.val = 1 → l.get i = (sl1, .inr c, r1) := by
+                  rintro _ rfl ⟨i, hi⟩ hi1; subst hi1; rfl
+                exact aux _ hpair idx h1
+              have hsnd1 : ((sys.leftSupMarks cc.rL).get idx).2.1 = .inr c :=
+                congrArg (fun x => x.2.1) htag1
+              dsimp only; rw [hk1]
+              split
+              · next g hsrc => rw [hsnd1] at hsrc; cases hsrc
+              · next c' hsrc =>
+                have hc_eq : c' = c := Sum.inr.inj (hsrc.symm.trans hsnd1)
+                subst hc_eq; exact hm1
+        simp_rw [hpred]
+        trans (∑ f : Slot × sys.SupPol → Pool,
+            (if f a0 = s0.1 then ∏ a : Slot × sys.SupPol, sys.supProb a.2.1 (f a) else 0) *
+            sys.modeCondProb c s0.1 (some s1.1))
+        · refine Finset.sum_congr rfl fun f _ => ?_
+          by_cases hf : f a0 = s0.1
+          · simp only [hf, true_and, ↓reduceIte]
+            have hite : ∀ m : sys.ModeClass → Option Pool,
+                (if m c = some s1.1 then
+                  (∏ a : Slot × sys.SupPol, sys.supProb a.2.1 (f a)) *
+                  (∏ c' : sys.ModeClass,
+                    sys.modeCondProb c' (f (sys.modeSlot c', ⟨sys.modePartner c', sys.modePartner_isSup c'⟩)) (m c'))
+                 else 0) =
+                (∏ a : Slot × sys.SupPol, sys.supProb a.2.1 (f a)) *
+                (if m c = some s1.1 then
+                  ∏ c' : sys.ModeClass,
+                    sys.modeCondProb c' (f (sys.modeSlot c', ⟨sys.modePartner c', sys.modePartner_isSup c'⟩)) (m c')
+                 else 0) := by intro m; split_ifs <;> simp
+            simp_rw [hite, ← Finset.mul_sum]
+            rw [sum_pi_prob_singleton
+              (fun c' ol => sys.modeCondProb c' (f (sys.modeSlot c', ⟨sys.modePartner c', sys.modePartner_isSup c'⟩)) ol)
+              (fun c' => sys.sum_modeCondProb c' _) c (some s1.1)]
+            rw [show f (sys.modeSlot c, ⟨sys.modePartner c, sys.modePartner_isSup c⟩) = s0.1 from hf]
+          · simp [hf]
+        · rw [← Finset.sum_mul, sum_pi_prob_singleton (fun a k => sys.supProb a.2.1 k)
+            (fun a => sys.supProb_sum a.2.1 a.2.2) a0 s0.1]
+          unfold altSupProb; dsimp only
+          rw [hsig, hS2]
+          exact sys.supProb_mul_modeCondProb_some c s0.1 s1.1
   rw [hP1, hP2, mul_assoc]
 
 /-- Exact product of prices `∏ s : Typ, (x s)^(altParDemand z s)` equals the product over
-    all parent entries of all left and right requests of `z`. -/
+    all non-omitted parent entries of all left and right requests of `z`. -/
 lemma prod_x_altParDemand {σ : Sig18} (z : sys.Alt σ) :
     (∏ s : Typ, (sys.x s) ^ (sys.altParDemand z s)) =
     (∏ idx : Fin (sys.altT z).length,
       let pools := sys.reqParPools ((sys.altT z).get idx).1 (sys.altReqL z idx).1
-      ∏ e : Fin pools.length, sys.x (pools.get e, (sys.altReqL z idx).2 e)) *
+      ∏ e : Fin pools.length,
+        Option.elim ((sys.altReqL z idx).2 e) (1 : ℝ) (fun a => sys.x (pools.get e, a))) *
     (∏ idx : Fin (sys.altT' z).length,
       let pools := sys.reqParPools ((sys.altT' z).get idx).1 (sys.altReqR z idx).1
-      ∏ e : Fin pools.length, sys.x (pools.get e, (sys.altReqR z idx).2 e)) := by
+      ∏ e : Fin pools.length,
+        Option.elim ((sys.altReqR z idx).2 e) (1 : ℝ) (fun a => sys.x (pools.get e, a))) := by
   classical
-  have hfib : ∀ {ι : Type} [Fintype ι] (g : ι → Typ),
-      (∏ s : Typ, (sys.x s) ^ ((Finset.univ.filter fun i : ι => g i = s).card)) =
-      ∏ i : ι, sys.x (g i) := by
+  have hfib : ∀ {ι : Type} [Fintype ι] (g : ι → Option Typ),
+      (∏ s : Typ, (sys.x s) ^ ((Finset.univ.filter fun i : ι => g i = some s).card)) =
+      ∏ i : ι, match g i with | some s => sys.x s | none => 1 := by
     intro ι _ g
-    rw [← Finset.prod_fiberwise_of_maps_to (g := g) (t := (Finset.univ : Finset Typ))
+    rw [← Finset.prod_fiberwise_of_maps_to (g := g) (t := (Finset.univ : Finset (Option Typ)))
       (fun _ _ => Finset.mem_univ _)]
+    rw [Fintype.prod_option]
+    have hnone : (∏ i ∈ Finset.univ.filter (fun i : ι => g i = none),
+        match g i with | some s => sys.x s | none => 1) = 1 :=
+      Finset.prod_eq_one fun i hi => by rw [(Finset.mem_filter.mp hi).2]
+    rw [hnone, one_mul]
     refine Finset.prod_congr rfl fun s _ => ?_
-    trans (∏ _i ∈ Finset.univ.filter (fun i : ι => g i = s), sys.x s)
+    trans (∏ _i ∈ Finset.univ.filter (fun i : ι => g i = some s), sys.x s)
     · rw [Finset.prod_const]
     · exact Finset.prod_congr rfl fun i hi => by rw [(Finset.mem_filter.mp hi).2]
   unfold altParDemand
@@ -936,12 +1571,18 @@ lemma prod_x_altParDemand {σ : Sig18} (z : sys.Alt σ) :
   congr 1
   · rw [Finset.prod_comm]
     refine Finset.prod_congr rfl fun idx _ => ?_
-    exact hfib fun e => ((sys.reqParPools ((sys.altT z).get idx).1 (sys.altReqL z idx).1).get e,
-      (sys.altReqL z idx).2 e)
+    have h := hfib (fun e : Fin (sys.reqParPools ((sys.altT z).get idx).1 (sys.altReqL z idx).1).length =>
+      ((sys.altReqL z idx).2 e).map fun a =>
+        ((sys.reqParPools ((sys.altT z).get idx).1 (sys.altReqL z idx).1).get e, a))
+    refine h.trans (Finset.prod_congr rfl fun e _ => ?_)
+    dsimp only; cases (sys.altReqL z idx).2 e <;> rfl
   · rw [Finset.prod_comm]
     refine Finset.prod_congr rfl fun idx _ => ?_
-    exact hfib fun e => ((sys.reqParPools ((sys.altT' z).get idx).1 (sys.altReqR z idx).1).get e,
-      (sys.altReqR z idx).2 e)
+    have h := hfib (fun e : Fin (sys.reqParPools ((sys.altT' z).get idx).1 (sys.altReqR z idx).1).length =>
+      ((sys.altReqR z idx).2 e).map fun a =>
+        ((sys.reqParPools ((sys.altT' z).get idx).1 (sys.altReqR z idx).1).get e, a))
+    refine h.trans (Finset.prod_congr rfl fun e _ => ?_)
+    dsimp only; cases (sys.altReqR z idx).2 e <;> rfl
 
 private lemma sum_prod4 {A B C D : Type*} [Fintype A] [Fintype B] [Fintype C] [Fintype D]
     (fA : A → ℝ) (fB : B → ℝ) (fC : C → ℝ) (fD : D → ℝ) :
@@ -955,10 +1596,10 @@ private lemma sum_prod4 {A B C D : Type*} [Fintype A] [Fintype B] [Fintype C] [F
 open scoped Classical in
 /-- **Master Single-Copy Expected Weight Identity**:
     For any signature `σ`, legal supply words `supW`, and alternative `z : sys.Alt σ` with
-    `0 < supProbProd σ (altS z)`, averaging the weighted sum over all matching copy choices
+    `0 < altSupProb σ (altMC z) (altS z)`, averaging the weighted sum over all matching copy choices
     for `z` across `SingleCopySched` equals `sys.altExactWt z` EXACTLY! -/
 theorem singleCopy_expected_weight {σ : Sig18} (supW : sys.SupWords σ) (z : sys.Alt σ)
-    (hpos : 0 < sys.supProbProd σ (sys.altS z)) :
+    (hpos : 0 < sys.altSupProb σ (sys.altMC z) (sys.altS z)) :
     let _ : Fintype (sys.CopyChoiceZ σ supW z) :=
       Fintype.ofEquiv _ (sys.copyChoiceZEquiv supW z hpos).symm
     (∑ sc : sys.SingleCopySched, sys.singleCopyProb sc *
@@ -977,7 +1618,7 @@ theorem singleCopy_expected_weight {σ : Sig18} (supW : sys.SupWords σ) (z : sy
           (sys.t⁻¹) ^ cc.1.ownAndParSpec * ∏ s : Typ, (sys.x s) ^ (sys.altParDemand z s)
         else 0) =
       (sys.t⁻¹) ^ cc.1.ownAndParSpec * (∏ s : Typ, (sys.x s) ^ (sys.altParDemand z s)) *
-      (sys.supProbProd σ (sys.altS z) *
+      (sys.altSupProb σ (sys.altMC z) (sys.altS z) *
         (∏ idx : Fin (sys.altT z).length, sys.reqProb ((sys.altT z).get idx).1 (sys.altReqL z idx).1) *
         (∏ idx : Fin (sys.altT' z).length, sys.reqProb ((sys.altT' z).get idx).1 (sys.altReqR z idx).1)) := by
     intro cc
@@ -1006,7 +1647,7 @@ theorem singleCopy_expected_weight {σ : Sig18} (supW : sys.SupWords σ) (z : sy
   simp_rw [hwt_tuple]
   -- Evaluate the nested Sigma/Prod sum!
   rw [Fintype.sum_sigma]
-  have hrowL : ∀ rL : {r // r ∈ sys.leftTable (sys.altBp z) (sys.altS z) (sys.altT z)},
+  have hrowL : ∀ rL : {r // r ∈ sys.leftTable (sys.altBp z) (sys.altMC z) (sys.altS z) (sys.altT z)},
       (∑ x : Σ (rR : {r // r ∈ sys.rightTable (sys.altBp z) (sys.altT' z)}),
           {w // w ∈ sys.leftRemCode rL.1} × {w // w ∈ sys.rightRemCode rR.1} ×
           (∀ idx : Fin (sys.altT z).length,
@@ -1130,7 +1771,7 @@ theorem singleCopy_expected_weight {σ : Sig18} (supW : sys.SupWords σ) (z : sy
     rw [hfactorR, Finset.sum_coe_sort (sys.rightTable (sys.altBp z) (sys.altT' z))
       (fun rR => pwWeight sys.t (sys.rightRemCode rR))]
   simp_rw [hrowL, ← Finset.sum_mul]
-  rw [Finset.sum_coe_sort (sys.leftTable (sys.altBp z) (sys.altS z) (sys.altT z))
+  rw [Finset.sum_coe_sort (sys.leftTable (sys.altBp z) (sys.altMC z) (sys.altS z) (sys.altT z))
     (fun rL => pwWeight sys.t (sys.leftRemCode rL))]
   -- Combine with `prod_x_altParDemand` and `altExactWt`!
   rw [sys.prod_x_altParDemand z]
@@ -1332,15 +1973,15 @@ theorem node_local_completion_bound (sys : CertifiedBilateralSystem)
     have hmul_pos : 0 < mult * sys.C_sig (sigAssign c) * sys.N_alt (sigAssign c) (alt.1 c) := by omega
     exact Nat.pos_of_mul_pos_left hmul_pos
   have halt_supPos : ∀ (alt : ValidAltAssign) (c : Fin n),
-      0 < B.supProbProd (sigAssign c) (sys.altS (alt.1 c)) := by
+      0 < B.altSupProb (sigAssign c) (sys.altMC (alt.1 c)) (sys.altS (alt.1 c)) := by
     intro alt c
     have hN := halt_Npos alt c
     have hle := sys.hN_le (sigAssign c) (halt_mem_active c) (alt.1 c)
     have hwt_pos : 0 < B.altExactWt (alt.1 c) :=
       lt_of_lt_of_le (div_pos (Nat.cast_pos.mpr hN) sys.hG6_pos) hle
     by_contra hle0
-    have h0 : B.supProbProd (sigAssign c) (sys.altS (alt.1 c)) = 0 :=
-      le_antisymm (not_lt.mp hle0) (B.supProbProd_nonneg _ _)
+    have h0 : B.altSupProb (sigAssign c) (sys.altMC (alt.1 c)) (sys.altS (alt.1 c)) = 0 :=
+      le_antisymm (not_lt.mp hle0) (B.altSupProb_nonneg _ _ _)
     unfold BilateralSystem.altExactWt at hwt_pos
     rw [h0, mul_zero, zero_mul, zero_mul] at hwt_pos
     exact lt_irrefl 0 hwt_pos
